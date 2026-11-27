@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>RequestFlow — Ядро прототипа</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 1050px; margin: 24px auto; padding: 0 16px; color: #1f2937; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .card { border: 1px solid #d1d5db; border-radius: 8px; padding: 16px; margin-bottom: 20px; background: #fff; }
+    input, textarea, select, button { width: 100%; padding: 8px; margin: 6px 0 12px; box-sizing: border-box; }
+    button { background: #1d4ed8; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    button.sec { background: #4b5563; width: auto; padding: 5px 10px; margin: 2px; font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { border-bottom: 1px solid #e5e7eb; padding: 8px; text-align: left; }
+    .badge { padding: 2px 8px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+    .ok { background: #dcfce7; color: #166534; }
+    .warning { background: #fef9c3; color: #854d0e; }
+    .breached { background: #fee2e2; color: #991b1b; }
+    pre { background: #f3f4f6; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>RequestFlow — Прототип (Шаг 1: Ядро)</h1>
+
+  <div class="grid">
+    <div class="card">
+      <h3>Новое обращение (Т1 + Т2)</h3>
+      <form id="reqForm">
+        <input name="client_name" placeholder="Имя клиента" required />
+        <select name="client_type">
+          <option value="individual">Физическое лицо</option>
+          <option value="legal">Юридическое лицо</option>
+        </select>
+        <input name="client_contact" placeholder="Email или телефон" required />
+        <input name="subject" placeholder="Тема обращения" required />
+        <textarea name="raw_text" rows="3" placeholder="Текст обращения" required></textarea>
+        <div class="grid">
+          <select name="impact">
+            <option value="low">Влияние: низкое</option>
+            <option value="medium" selected>Влияние: среднее</option>
+            <option value="high">Влияние: высокое</option>
+          </select>
+          <select name="urgency">
+            <option value="low">Срочность: низкая</option>
+            <option value="medium" selected>Срочность: средняя</option>
+            <option value="high">Срочность: высокая</option>
+          </select>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;">
+          <input type="checkbox" id="demoSla" style="width:auto;margin:0;" />
+          Демо-режим SLA (20 сек, чтобы сразу увидеть предупреждение и эскалацию Т6)
+        </label>
+        <button type="submit">Отправить обращение</button>
+      </form>
+      <div id="confirmBox"></div>
+    </div>
+
+    <div class="card">
+      <h3>Проверка статуса без оператора (Т7)</h3>
+      <input id="statusNum" placeholder="Например: RF-2026-0001" />
+      <button type="button" onclick="checkStatus()">Узнать статус</button>
+      <div id="statusBox"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h3>Реестр обращений (автообновление каждые 5 сек)</h3>
+      <button class="sec" onclick="loadRequests()">Обновить</button>
+    </div>
+    <table>
+      <thead>
+        <tr><th>Номер</th><th>Клиент</th><th>Тема</th><th>Приоритет</th><th>Статус</th><th>SLA (Т6)</th><th>Действия</th></tr>
+      </thead>
+      <tbody id="reqTable"></tbody>
+    </table>
+  </div>
+
+  <div class="card" id="logCard" style="display:none;">
+    <h3>Неизменяемый журнал решений Т8 — <span id="logTitle"></span></h3>
+    <pre id="logContent"></pre>
+  </div>
+
+  <script>
+    document.getElementById("reqForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const body = Object.fromEntries(fd.entries());
+      if (document.getElementById("demoSla").checked) body.demo_sla_seconds = 20;
+      const res = await fetch("/api/requests", {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      document.getElementById("confirmBox").innerHTML = `<p><b>Автоподтверждение (Т2):</b> ${data.confirmation_message}</p>`;
+      e.target.reset();
+      loadRequests();
+    });
+
+    async function checkStatus() {
+      const num = document.getElementById("statusNum").value;
+      const res = await fetch(`/api/requests/${encodeURIComponent(num)}/status`);
+      const data = await res.json();
+      document.getElementById("statusBox").innerHTML = res.ok
+        ? `<p>${data.auto_reply}</p>`
+        : `<p style="color:#991b1b">${data.detail}</p>`;
+    }
+
+    async function loadRequests() {
+      const res = await fetch("/api/requests");
+      const items = await res.json();
+      document.getElementById("reqTable").innerHTML = items.map(r => `
+        <tr>
+          <td><b>${r.public_number}</b></td>
+          <td>${r.client_name}</td>
+          <td>${r.subject}</td>
+          <td>${r.priority_code}</td>
+          <td>${r.status_label}</td>
+          <td><span class="badge ${r.sla_status}">${r.sla_status}</span></td>
+          <td>
+            <button class="sec" onclick="setStatus(${r.id}, 'waiting_clarification')">Уточнение</button>
+            <button class="sec" onclick="setStatus(${r.id}, 'assigned')">Назначить</button>
+            <button class="sec" onclick="showLog(${r.id}, '${r.public_number}')">Журнал Т8</button>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    async function setStatus(id, st) {
+      const res = await fetch(`/api/requests/${id}/status`, {
+        method: "PATCH", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({new_status: st, comment: "Ручной переход из панели"})
+      });
+      if (!res.ok) alert((await res.json()).detail);
+      loadRequests();
+    }
+
+    async function showLog(id, num) {
+      const res = await fetch(`/api/requests/${id}/decisions`);
+      const data = await res.json();
+      document.getElementById("logCard").style.display = "block";
+      document.getElementById("logTitle").textContent = num;
+      document.getElementById("logContent").textContent = JSON.stringify(data, null, 2);
+    }
+
+    loadRequests();
+    setInterval(loadRequests, 5000);
+  </script>
+</body>
+</html>
