@@ -11,19 +11,10 @@ from app.core.lifecycle import (
     calculate_priority,
 )
 from app.core.pii_masker import mask_pii
+from app.core.rules_store import RETURN_REASONS, get_rule
 from app.core.sla_scheduler import compute_sla_points
-from app.db.models import DecisionLog, Request, utcnow
+from app.db.models import DecisionLog, Request, VerifiedCorrection, utcnow
 
-# Маппинг 5 видов обращений -> профильная группа исполнителей
-ROUTING_TABLE: dict[str, str] = {
-    RequestCategory.QUESTION.value: "Контакт-центр (консультации)",
-    RequestCategory.SERVICE_REQUEST.value: "Отдел клиентских операций",
-    RequestCategory.TECH_ISSUE.value: "Техническая поддержка (ИТ)",
-    RequestCategory.COMPLAINT.value: "Подразделение по работе с жалобами",
-    RequestCategory.SUGGESTION.value: "Отдел качества сервиса",
-}
-
-# Базовые (влияние, срочность) по виду обращения, если не заданы явно
 CATEGORY_DEFAULT_IMPACT_URGENCY: dict[str, tuple[Level, Level]] = {
     RequestCategory.COMPLAINT.value: (Level.HIGH, Level.MEDIUM),
     RequestCategory.TECH_ISSUE.value: (Level.MEDIUM, Level.HIGH),
@@ -32,9 +23,8 @@ CATEGORY_DEFAULT_IMPACT_URGENCY: dict[str, tuple[Level, Level]] = {
     RequestCategory.SUGGESTION.value: (Level.LOW, Level.LOW),
 }
 
-# Резервный классификатор по правилам (на случай отказа ML-модуля)
 FALLBACK_KEYWORDS: dict[str, list[str]] = {
-    "complaint": ["жалоб", "претенз", "незакон", "требую", "компенсац", "груб", "двойн"],
+    "complaint": ["жалоб", "претенз", "незакон", "требую", "компенсац", "груб", "двойн", "списали"],
     "tech_issue": ["ошибк", "сбой", "не могу войти", "вылета", "502", "500", "таймаут", "не работает"],
     "service_request": ["подключ", "отключ", "смена тарифа", "акт сверки", "заявк", "приостанов"],
     "suggestion": ["предлага", "отзыв", "благодар", "спасибо", "удобно добавить"],
@@ -63,7 +53,6 @@ def _resolve_impact_urgency(
     impact = explicit_impact or base_imp
     urgency = explicit_urgency or base_urg
 
-    # Атрибут «юрлицо» повышает влияние на ступень (из 1.1 и 3.1), если влияние не задано вручную
     if explicit_impact is None and client_type == "legal":
         if impact == Level.LOW:
             impact = Level.MEDIUM
@@ -109,12 +98,15 @@ def process_new_request(
     demo_sla_seconds: int | None = None,
     simulate_ml_failure: bool = False,
 ) -> tuple[Request, str]:
-    """Полный входной конвейер RequestFlow: Т1 -> ПД -> Дубли -> Т4 (или fallback) -> Т3 -> Т2 -> Т6 -> Т8."""
+    """Полный входной конвейер RequestFlow с динамическими правилами из БД."""
     now = utcnow()
+    thresholds = get_rule(db, "thresholds")
+    routing_table = get_rule(db, "routing")
+    sla_hours_map = get_rule(db, "sla_hours")
+
     combined_raw = f"{subject}. {raw_text}"
     mask_res = mask_pii(combined_raw)
 
-    # Ищем возможные дубли ДО создания новой записи
     open_rows = (
         db.query(Request.public_number, Request.client_contact, Request.masked_text)
         .filter(Request.status != RequestStatus.CLOSED.value)
@@ -122,7 +114,6 @@ def process_new_request(
     )
     duplicates = find_possible_duplicates(client_contact, mask_res.masked_text, open_rows)
 
-    # Классификация (Т4) с двухуровневым резервным режимом
     clf_res: ClassificationResult | None = None
     fallback_basis: str | None = None
     fallback_features: list[str] = []
@@ -133,12 +124,11 @@ def process_new_request(
     try:
         if simulate_ml_failure:
             raise RuntimeError("Имитация недоступности ML-классификатора")
-        clf_res = classifier.predict(mask_res.masked_text)
+        clf_res = classifier.predict(mask_res.masked_text, thresholds=thresholds)
         predicted_category = clf_res.category
         confidence = clf_res.confidence
         route_mode = clf_res.route_mode
     except Exception as exc:
-        # Уровень резерва 2: правила по ключевым словам -> иначе очередь оператора
         rule_cat, matched = _fallback_rule_classify(mask_res.masked_text)
         fallback_features = matched
         if rule_cat:
@@ -150,11 +140,11 @@ def process_new_request(
             route_mode = "fallback_operator"
             fallback_basis = f"fallback:operator_queue (ml_error={type(exc).__name__})"
 
-    # Приоритет и сквозной SLA (задаются один раз и не сбрасываются)
     impact, urgency = _resolve_impact_urgency(
         predicted_category, client_type, explicit_impact, explicit_urgency
     )
-    priority_code, priority_label, sla_hours = calculate_priority(impact, urgency)
+    priority_code, priority_label, default_sla_h = calculate_priority(impact, urgency)
+    sla_hours = int(sla_hours_map.get(priority_code, default_sla_h))
     warn_at, deadline_at = compute_sla_points(now, sla_hours, demo_sla_seconds)
 
     req = Request(
@@ -181,7 +171,6 @@ def process_new_request(
     db.flush()
     req.public_number = f"RF-{now.year}-{req.id:04d}"
 
-    # Т8: запись о регистрации и маскировании ПД
     _log_decision(
         db,
         req.id,
@@ -194,13 +183,13 @@ def process_new_request(
             "client_type": client_type,
             "priority": priority_code,
             "priority_label": priority_label,
+            "sla_hours_applied": sla_hours,
             "pii_masked_counts": mask_res.found_types,
             "possible_duplicates": duplicates,
             "sla_deadline_at": deadline_at.isoformat(),
         },
     )
 
-    # Т8: запись о классификации (штатной или резервной)
     if clf_res is not None:
         _log_decision(
             db,
@@ -233,7 +222,6 @@ def process_new_request(
             },
         )
 
-    # Развилка Т4 -> Т3 -> назначение
     if route_mode in ("auto", "fallback_rules") and predicted_category:
         req.category = predicted_category
         comp = check_completeness(predicted_category, mask_res.masked_text)
@@ -258,7 +246,7 @@ def process_new_request(
             )
         else:
             req.status = RequestStatus.ASSIGNED.value
-            req.assignee_group = ROUTING_TABLE[predicted_category]
+            req.assignee_group = routing_table[predicted_category]
             _log_decision(
                 db,
                 req.id,
@@ -270,7 +258,6 @@ def process_new_request(
                 confidence=confidence,
             )
     else:
-        # Низкая уверенность или отказ ML+правил -> ручная проверка оператором (Т4)
         req.status = RequestStatus.OPERATOR_REVIEW.value
         req.assignee_group = "Контакт-центр (ручная проверка)"
         _log_decision(
@@ -288,7 +275,6 @@ def process_new_request(
             confidence=confidence,
         )
 
-    # Т2: автоподтверждение получения (с уточняющим вопросом, если сработала Т3)
     confirmation = (
         f"Обращение зарегистрировано под номером {req.public_number}. "
         f"Приоритет: {priority_code} ({priority_label}). "
@@ -317,6 +303,7 @@ def apply_client_clarification(db: Session, req: Request, extra_text: str) -> Re
     if req.status != RequestStatus.WAITING_CLARIFICATION.value:
         raise ValueError("Обращение сейчас не ожидает уточнения от клиента")
 
+    routing_table = get_rule(db, "routing")
     req.raw_text = f"{req.raw_text}\n[Уточнение клиента]: {extra_text}"
     mask_res = mask_pii(f"{req.subject}. {req.raw_text}")
     req.masked_text = mask_res.masked_text
@@ -327,7 +314,7 @@ def apply_client_clarification(db: Session, req: Request, extra_text: str) -> Re
 
     if comp.is_complete:
         req.status = RequestStatus.ASSIGNED.value
-        req.assignee_group = ROUTING_TABLE.get(req.category or "", "Контакт-центр (консультации)")
+        req.assignee_group = routing_table.get(req.category or "", "Контакт-центр (консультации)")
         _log_decision(
             db,
             req.id,
@@ -364,14 +351,15 @@ def confirm_by_operator(
     actor_id: str,
     comment: str = "",
 ) -> Request:
-    """Т4 (из 3.1): после ручной проверки оператором поток идёт СРАЗУ на назначение без повторного вызова ML."""
+    """Т4: подтверждение оператором -> сразу на назначение без повторного вызова ML + запись решения человека в Т5."""
     if req.status != RequestStatus.OPERATOR_REVIEW.value:
         raise ValueError("Обращение не находится на проверке у оператора")
 
+    routing_table = get_rule(db, "routing")
+    old_suggested = req.ml_suggested_category
     req.category = category.value
     req.route_mode = "manual_operator"
 
-    # После подтверждения категории оператором проверяем полноту (Т3) и сразу назначаем, НЕ вызывая классификатор повторно
     comp = check_completeness(category.value, req.masked_text or "")
     req.missing_fields_json = json.dumps(comp.missing_fields, ensure_ascii=False)
     req.clarification_question = comp.clarification_question
@@ -381,8 +369,22 @@ def confirm_by_operator(
         next_action = "waiting_clarification"
     else:
         req.status = RequestStatus.ASSIGNED.value
-        req.assignee_group = ROUTING_TABLE[category.value]
+        req.assignee_group = routing_table[category.value]
         next_action = "assigned_directly"
+
+    db.add(
+        VerifiedCorrection(
+            request_id=req.id,
+            source="operator_override",
+            actor_id=actor_id,
+            reason_code="operator_verification",
+            reason_label="Ручная разметка оператором (низкая уверенность модели)",
+            old_category=old_suggested,
+            correct_category=category.value,
+            subject=req.subject,
+            masked_text=req.masked_text or "",
+        )
+    )
 
     _log_decision(
         db,
@@ -394,10 +396,99 @@ def confirm_by_operator(
         {
             "chosen_category": category.value,
             "chosen_label": CATEGORY_LABELS[category],
-            "ml_suggested_was": req.ml_suggested_category,
+            "ml_suggested_was": old_suggested,
             "next_step": next_action,
             "assignee_group": req.assignee_group,
             "reclassified_by_ml": False,
+            "saved_to_training_pool": True,
+            "comment": comment,
+        },
+    )
+    db.commit()
+    db.refresh(req)
+    return req
+
+
+def return_by_specialist(
+    db: Session,
+    req: Request,
+    *,
+    reason_code: str,
+    correct_category: RequestCategory | None,
+    actor_id: str,
+    comment: str = "",
+) -> Request:
+    """
+    Т5: структурированный возврат обращения специалистом с обязательной причиной из справочника.
+    SLA-таймер не сбрасывается; исправление категории попадает в выборку проверенных исправлений.
+    """
+    if req.status not in (RequestStatus.ASSIGNED.value, RequestStatus.IN_PROGRESS.value):
+        raise ValueError("Вернуть обращение можно только из статуса «Назначено» или «В работе»")
+    if reason_code not in RETURN_REASONS:
+        raise ValueError(f"Неизвестный код причины возврата: {reason_code}")
+
+    routing_table = get_rule(db, "routing")
+    reason_label = RETURN_REASONS[reason_code]
+    old_category = req.category
+    old_group = req.assignee_group
+    req.reassign_count += 1
+    saved_to_pool = False
+
+    if reason_code in ("wrong_category", "wrong_group"):
+        if correct_category is None:
+            raise ValueError("Для этой причины обязательно указать корректную категорию обращения")
+        req.category = correct_category.value
+        req.assignee_group = routing_table[correct_category.value]
+        req.status = RequestStatus.ASSIGNED.value
+
+        db.add(
+            VerifiedCorrection(
+                request_id=req.id,
+                source="specialist_return",
+                actor_id=actor_id,
+                reason_code=reason_code,
+                reason_label=reason_label,
+                old_category=old_category,
+                correct_category=correct_category.value,
+                subject=req.subject,
+                masked_text=req.masked_text or "",
+            )
+        )
+        saved_to_pool = True
+
+    elif reason_code == "insufficient_data":
+        req.status = RequestStatus.WAITING_CLARIFICATION.value
+        req.clarification_question = (
+            comment.strip()
+            if comment.strip()
+            else "Специалист запросил дополнительные сведения по вашему обращению."
+        )
+
+    elif reason_code == "priority_mismatch":
+        upgrade = {"P5": "P4", "P4": "P3", "P3": "P2", "P2": "P1", "P1": "P1"}
+        req.priority_code = upgrade.get(req.priority_code, "P2")
+
+    elif reason_code == "suspected_duplicate":
+        req.status = RequestStatus.OPERATOR_REVIEW.value
+        req.assignee_group = "Контакт-центр (проверка дубля)"
+
+    _log_decision(
+        db,
+        req.id,
+        "human",
+        actor_id,
+        "specialist_returned",
+        f"manual:return_T5:{reason_code}",
+        {
+            "reason_code": reason_code,
+            "reason_label": reason_label,
+            "old_category": old_category,
+            "new_category": req.category,
+            "old_group": old_group,
+            "new_group": req.assignee_group,
+            "reassign_count": req.reassign_count,
+            "saved_to_training_pool": saved_to_pool,
+            "sla_reset": False,
             "comment": comment,
         },
     )

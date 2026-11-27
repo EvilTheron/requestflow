@@ -15,6 +15,7 @@ from app.core.pipeline import (
     apply_client_clarification,
     confirm_by_operator,
     process_new_request,
+    return_by_specialist,
 )
 from app.db.database import get_db
 from app.db.models import DecisionLog, Request, utcnow
@@ -107,6 +108,7 @@ def list_requests(db: Session = Depends(get_db)):
             "possible_duplicates": json.loads(r.possible_duplicates_json or "[]"),
             "sla_status": r.sla_status,
             "sla_deadline_at": r.sla_deadline_at,
+            "reassign_count": r.reassign_count,
         }
         for r in items
     ]
@@ -148,6 +150,40 @@ def operator_confirm(request_id: int, payload: OperatorConfirmPayload, db: Sessi
         "status": req.status,
         "assignee_group": req.assignee_group,
         "clarification_question": req.clarification_question,
+    }
+
+class SpecialistReturnPayload(BaseModel):
+    reason_code: str
+    correct_category: RequestCategory | None = None
+    actor_id: str = Field(default="specialist_1")
+    comment: str = Field(default="")
+
+
+@router.post("/{request_id}/return")
+def specialist_return(request_id: int, payload: SpecialistReturnPayload, db: Session = Depends(get_db)):
+    """Т5: возврат обращения специалистом с обязательной причиной из справочника."""
+    req = db.query(Request).filter(Request.id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Обращение не найдено")
+    try:
+        req = return_by_specialist(
+            db,
+            req,
+            reason_code=payload.reason_code,
+            correct_category=payload.correct_category,
+            actor_id=payload.actor_id,
+            comment=payload.comment,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {
+        "id": req.id,
+        "public_number": req.public_number,
+        "category": req.category,
+        "status": req.status,
+        "assignee_group": req.assignee_group,
+        "reassign_count": req.reassign_count,
+        "priority_code": req.priority_code,
     }
 
 

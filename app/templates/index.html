@@ -2,19 +2,26 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <title>RequestFlow — Шаг 2: Интеллект и надёжность</title>
+  <title>RequestFlow — Шаг 3: Т5 и настройка правил</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 1200px; margin: 24px auto; padding: 0 16px; color: #1f2937; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-    .card { border: 1px solid #d1d5db; border-radius: 8px; padding: 16px; margin-bottom: 20px; background: #fff; }
-    input, textarea, select, button { width: 100%; padding: 8px; margin: 6px 0 12px; box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; max-width: 1240px; margin: 20px auto; padding: 0 16px; color: #1f2937; background: #f9fafb; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab { padding: 10px 16px; border: 1px solid #d1d5db; background: #fff; border-radius: 6px; cursor: pointer; font-weight: 600; color: #374151; width: auto; margin: 0; }
+    .tab.active { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .card { border: 1px solid #d1d5db; border-radius: 8px; padding: 16px; margin-bottom: 18px; background: #fff; }
+    input, textarea, select, button { width: 100%; padding: 8px; margin: 4px 0 10px; box-sizing: border-box; }
     button { background: #1d4ed8; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; }
     button.sec { background: #4b5563; width: auto; padding: 5px 10px; margin: 2px; font-size: 12px; }
     button.warn { background: #b45309; }
     button.okbtn { background: #15803d; }
+    button.danger { background: #b91c1c; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { border-bottom: 1px solid #e5e7eb; padding: 8px; text-align: left; vertical-align: top; }
-    .badge { padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; display: inline-block; }
+    .badge { padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; display: inline-block; background: #e5e7eb; }
     .ok { background: #dcfce7; color: #166534; }
     .warning { background: #fef9c3; color: #854d0e; }
     .breached { background: #fee2e2; color: #991b1b; }
@@ -22,61 +29,212 @@
     .chk { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 8px; }
     .chk input { width: auto; margin: 0; }
     pre { background: #f3f4f6; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
+    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); align-items: center; justify-content: center; }
+    .modal-bg.open { display: flex; }
+    .modal { background: #fff; padding: 20px; border-radius: 10px; width: 460px; max-width: 92%; }
+    label.lbl { font-size: 12px; font-weight: 600; color: #4b5563; }
   </style>
 </head>
 <body>
-  <h1>RequestFlow — Прототип (Шаг 2: Интеллект, Т3/Т4, ПД и резервный режим)</h1>
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <h2>RequestFlow — Прототип (Шаг 3: Т1–Т8 + Самообучение + Правила без кода)</h2>
+    <span id="modelBadge" class="badge ok">Модель: загрузка...</span>
+  </div>
 
-  <div class="grid">
-    <div class="card">
-      <h3>Новое обращение (Т1–Т4)</h3>
-      <form id="reqForm">
-        <input name="client_name" placeholder="Имя клиента" required />
-        <select name="client_type">
-          <option value="individual">Физическое лицо</option>
-          <option value="legal">Юридическое лицо (повышает влияние)</option>
-        </select>
-        <input name="client_contact" placeholder="Email или телефон" required />
-        <input name="subject" placeholder="Тема обращения" required />
-        <textarea name="raw_text" rows="3" placeholder="Текст обращения (можно с номером договора, датой, телефоном)" required></textarea>
-        <label class="chk"><input type="checkbox" id="demoSla" /> Демо-режим SLA (20 сек)</label>
-        <label class="chk"><input type="checkbox" id="simFail" /> Симулировать сбой ML (проверка резервного режима)</label>
-        <button type="submit">Отправить в RequestFlow</button>
-      </form>
-      <div id="confirmBox"></div>
+  <div class="tabs">
+    <button class="tab active" onclick="openTab('tabMain', this)">1. Приём и реестр (Т1–Т8)</button>
+    <button class="tab" onclick="openTab('tabLearn', this)">2. Самообучение и возвраты (Т5)</button>
+    <button class="tab" onclick="openTab('tabRules', this)">3. Правила и пороги без кода</button>
+  </div>
+
+  <!-- ВКЛАДКА 1: ОСНОВНОЙ ПОТОК -->
+  <div id="tabMain" class="panel active">
+    <div class="grid">
+      <div class="card">
+        <h3>Новое обращение (свободный текст клиента)</h3>
+        <form id="reqForm">
+          <input name="client_name" placeholder="Имя клиента" required />
+          <select name="client_type">
+            <option value="individual">Физическое лицо</option>
+            <option value="legal">Юридическое лицо (повышает влияние)</option>
+          </select>
+          <input name="client_contact" placeholder="Email или телефон" required />
+          <input name="subject" placeholder="Тема обращения" required />
+          <textarea name="raw_text" rows="3" placeholder="Текст обращения" required></textarea>
+          <label class="chk"><input type="checkbox" id="demoSla" /> Демо-режим SLA (20 сек)</label>
+          <label class="chk"><input type="checkbox" id="simFail" /> Симулировать сбой ML (резервный режим)</label>
+          <button type="submit">Отправить в RequestFlow</button>
+        </form>
+        <div id="confirmBox"></div>
+      </div>
+
+      <div class="card">
+        <h3>Проверка статуса без оператора (Т7)</h3>
+        <input id="statusNum" placeholder="Например: RF-2026-0001" />
+        <button type="button" onclick="checkStatus()">Узнать статус</button>
+        <div id="statusBox"></div>
+      </div>
     </div>
 
     <div class="card">
-      <h3>Проверка статуса без оператора (Т7)</h3>
-      <input id="statusNum" placeholder="Например: RF-2026-0001" />
-      <button type="button" onclick="checkStatus()">Узнать статус</button>
-      <div id="statusBox"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3>Реестр обращений</h3>
+        <button class="sec" onclick="loadRequests()">Обновить</button>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Номер</th><th>Тема / Клиент</th><th>Категория / Уверенность</th><th>Статус / Группа</th><th>SLA</th><th>Действия</th></tr>
+        </thead>
+        <tbody id="reqTable"></tbody>
+      </table>
+    </div>
+
+    <div class="card" id="logCard" style="display:none;">
+      <h3>Неизменяемый журнал решений Т8 — <span id="logTitle"></span></h3>
+      <pre id="logContent"></pre>
     </div>
   </div>
 
-  <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <h3>Реестр обращений</h3>
-      <button class="sec" onclick="loadRequests()">Обновить</button>
+  <!-- ВКЛАДКА 2: САМООБУЧЕНИЕ Т5 -->
+  <div id="tabLearn" class="panel">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <h3 style="margin:0;">Дообучение классификатора на исправлениях человека (Т5)</h3>
+          <small>Оценка качества выполняется на независимой контрольной выборке (40 перефразированных обращений). При деградации F1 > 0.01 срабатывает автооткат.</small>
+        </div>
+        <button style="width:auto;padding:10px 18px;" onclick="triggerRetrain()">Дообучить модель</button>
+      </div>
+      <div id="retrainResult" style="margin-top:12px;"></div>
     </div>
-    <table>
-      <thead>
-        <tr><th>Номер</th><th>Тема / Клиент</th><th>Категория / Уверенность</th><th>Статус / Группа</th><th>SLA</th><th>Действия</th></tr>
-      </thead>
-      <tbody id="reqTable"></tbody>
-    </table>
+
+    <div class="card">
+      <h3>История версий и валидации «ДО → ПОСЛЕ»</h3>
+      <table>
+        <thead>
+          <tr><th>Версия</th><th>База + испр.</th><th>Acc ДО → ПОСЛЕ</th><th>F1 ДО → ПОСЛЕ</th><th>Статус</th><th>Комментарий</th></tr>
+        </thead>
+        <tbody id="runsTable"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>Выборка проверенных исправлений (только решения человека)</h3>
+      <table>
+        <thead>
+          <tr><th>#</th><th>Источник</th><th>Сотрудник</th><th>Причина возврата</th><th>Было → Стало</th><th>Тема</th></tr>
+        </thead>
+        <tbody id="corrTable"></tbody>
+      </table>
+    </div>
   </div>
 
-  <div class="card" id="logCard" style="display:none;">
-    <h3>Неизменяемый журнал решений Т8 — <span id="logTitle"></span></h3>
-    <pre id="logContent"></pre>
+  <!-- ВКЛАДКА 3: ПРАВИЛА БЕЗ КОДА -->
+  <div id="tabRules" class="panel">
+    <div class="card">
+      <h3>Пороги уверенности (Т4), SLA (Т6) и маршрутизация — изменение без правки кода</h3>
+      <div class="grid">
+        <div>
+          <h4>Двухпороговая схема уверенности</h4>
+          <label class="lbl">Обычные обращения — нижний порог (low)</label>
+          <input id="thDefLow" type="number" step="0.05" min="0.1" max="0.95" />
+          <label class="lbl">Обычные обращения — верхний порог (high)</label>
+          <input id="thDefHigh" type="number" step="0.05" min="0.1" max="1.0" />
+          <label class="lbl">Жалобы (строже) — нижний порог (low)</label>
+          <input id="thCmpLow" type="number" step="0.05" min="0.1" max="0.95" />
+          <label class="lbl">Жалобы (строже) — верхний порог (high)</label>
+          <input id="thCmpHigh" type="number" step="0.05" min="0.1" max="1.0" />
+        </div>
+        <div>
+          <h4>Нормативы SLA (в часах по приоритетам)</h4>
+          <div class="grid3">
+            <div><label class="lbl">P1</label><input id="slaP1" type="number" min="1" /></div>
+            <div><label class="lbl">P2</label><input id="slaP2" type="number" min="1" /></div>
+            <div><label class="lbl">P3</label><input id="slaP3" type="number" min="1" /></div>
+            <div><label class="lbl">P4</label><input id="slaP4" type="number" min="1" /></div>
+            <div><label class="lbl">P5</label><input id="slaP5" type="number" min="1" /></div>
+          </div>
+          <h4>Профильные группы маршрутизации</h4>
+          <div id="routingFields"></div>
+        </div>
+      </div>
+      <button style="width:auto;padding:10px 24px;" onclick="saveRules()">Сохранить правила в БД</button>
+      <span id="rulesMsg" style="margin-left:12px;font-weight:600;"></span>
+    </div>
+  </div>
+
+  <!-- МОДАЛЬНОЕ ОКНО: ОПЕРАТОР (Т4) -->
+  <div id="opModal" class="modal-bg">
+    <div class="modal">
+      <h3>Проверка оператором КЦ (Т4)</h3>
+      <p style="font-size:13px;color:#4b5563;">После подтверждения обращение пойдёт сразу на назначение без повторного вызова классификатора.</p>
+      <input type="hidden" id="opReqId" />
+      <label class="lbl">Выберите вид обращения</label>
+      <select id="opCatSelect"></select>
+      <label class="lbl">Комментарий оператора</label>
+      <input id="opComment" placeholder="Например: уточнил категорию вручную" />
+      <div class="grid">
+        <button class="okbtn" onclick="submitOpConfirm()">Подтвердить и назначить</button>
+        <button class="sec" style="width:100%;" onclick="closeModals()">Отмена</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- МОДАЛЬНОЕ ОКНО: ВОЗВРАТ СПЕЦИАЛИСТОМ (Т5) -->
+  <div id="retModal" class="modal-bg">
+    <div class="modal">
+      <h3>Возврат обращения специалистом (Т5)</h3>
+      <p style="font-size:13px;color:#4b5563;">Выберите структурированную причину. Сквозной SLA-таймер при возврате не сбрасывается.</p>
+      <input type="hidden" id="retReqId" />
+      <label class="lbl">Причина возврата (обязательно)</label>
+      <select id="retReasonSelect"></select>
+      <label class="lbl">Корректная категория (для переназначения и обучения Т5)</label>
+      <select id="retCatSelect"></select>
+      <label class="lbl">Комментарий / текст уточнения</label>
+      <input id="retComment" placeholder="Пояснение специалиста" />
+      <div class="grid">
+        <button class="danger" onclick="submitReturn()">Выполнить возврат</button>
+        <button class="sec" style="width:100%;" onclick="closeModals()">Отмена</button>
+      </div>
+    </div>
   </div>
 
   <script>
+    let META = { categories: {}, return_reasons: {} };
+
+    function openTab(id, btn) {
+      document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+      document.getElementById(id).classList.add("active");
+      btn.classList.add("active");
+      if (id === "tabLearn") loadLearning();
+      if (id === "tabRules") loadRules();
+    }
+
+    function closeModals() {
+      document.getElementById("opModal").classList.remove("open");
+      document.getElementById("retModal").classList.remove("open");
+    }
+
+    async function loadMeta() {
+      const res = await fetch("/api/admin/meta");
+      META = await res.json();
+      const m = META.model_metrics || {};
+      document.getElementById("modelBadge").textContent =
+        `Модель: ${META.model_version} | Acc: ${m.accuracy ?? '—'} | F1: ${m.f1_macro ?? '—'}`;
+
+      const catOpts = Object.entries(META.categories)
+        .map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+      document.getElementById("opCatSelect").innerHTML = catOpts;
+      document.getElementById("retCatSelect").innerHTML = catOpts;
+
+      document.getElementById("retReasonSelect").innerHTML = Object.entries(META.return_reasons)
+        .map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+    }
+
     document.getElementById("reqForm").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target);
-      const body = Object.fromEntries(fd.entries());
+      const body = Object.fromEntries(new FormData(e.target).entries());
       if (document.getElementById("demoSla").checked) body.demo_sla_seconds = 20;
       if (document.getElementById("simFail").checked) body.simulate_ml_failure = true;
       const res = await fetch("/api/requests", {
@@ -84,8 +242,7 @@
       });
       const data = await res.json();
       let extra = data.possible_duplicates?.length
-        ? `<p style="color:#5b21b6"><b>Возможные дубли (без автосклейки):</b> ${data.possible_duplicates.map(d => d.public_number + ' (' + d.similarity + ')').join(', ')}</p>`
-        : "";
+        ? `<p style="color:#5b21b6"><b>Возможные дубли (без автосклейки):</b> ${data.possible_duplicates.map(d => d.public_number + ' (' + d.similarity + ')').join(', ')}</p>` : "";
       document.getElementById("confirmBox").innerHTML = `<p><b>Автоподтверждение (Т2):</b> ${data.confirmation_message}</p>${extra}`;
       e.target.reset();
       loadRequests();
@@ -96,8 +253,7 @@
       const res = await fetch(`/api/requests/${encodeURIComponent(num)}/status`);
       const data = await res.json();
       document.getElementById("statusBox").innerHTML = res.ok
-        ? `<p>${data.auto_reply}</p>`
-        : `<p style="color:#991b1b">${data.detail}</p>`;
+        ? `<p>${data.auto_reply}</p>` : `<p style="color:#991b1b">${data.detail}</p>`;
     }
 
     async function loadRequests() {
@@ -108,25 +264,73 @@
           ? `<div class="badge dup">Дубль? ${r.possible_duplicates.map(d => d.public_number).join(', ')}</div>` : "";
         const clar = r.clarification_question
           ? `<div style="font-size:11px;color:#b45309;margin-top:4px;">Уточнение: ${r.clarification_question}</div>` : "";
-        const actionBtn = r.status === "waiting_clarification"
-          ? `<button class="sec warn" onclick="clarify(${r.id})">Ответить (клиент)</button>`
-          : r.status === "operator_review"
-          ? `<button class="sec okbtn" onclick="opConfirm(${r.id}, '${r.ml_suggested_category || 'question'}')">Подтвердить (оператор)</button>`
-          : "";
+        const reass = r.reassign_count > 0 ? `<div class="badge warning">Возвратов: ${r.reassign_count}</div>` : "";
+
+        let btns = "";
+        if (r.status === "waiting_clarification")
+          btns += `<button class="sec warn" onclick="clarify(${r.id})">Ответить (клиент)</button>`;
+        if (r.status === "operator_review")
+          btns += `<button class="sec okbtn" onclick="openOpModal(${r.id}, '${r.ml_suggested_category || 'question'}')">Проверить (оператор)</button>`;
+        if (r.status === "assigned" || r.status === "in_progress")
+          btns += `<button class="sec danger" onclick="openRetModal(${r.id}, '${r.category || 'question'}')">Возврат (Т5)</button>`;
+
         return `
           <tr>
-            <td><b>${r.public_number}</b><br><span class="badge">${r.priority_code}</span>${dups}</td>
+            <td><b>${r.public_number}</b><br><span class="badge">${r.priority_code}</span>${dups}${reass}</td>
             <td><b>${r.subject}</b><br><small>${r.client_name}</small>${clar}</td>
             <td>${r.category_label}<br><small>conf: ${r.confidence ?? '—'} | ${r.route_mode}</small></td>
             <td>${r.status_label}<br><small>${r.assignee_group || '—'}</small></td>
             <td><span class="badge ${r.sla_status}">${r.sla_status}</span></td>
-            <td>${actionBtn}<button class="sec" onclick="showLog(${r.id}, '${r.public_number}')">Журнал Т8</button></td>
+            <td>${btns}<button class="sec" onclick="showLog(${r.id}, '${r.public_number}')">Журнал Т8</button></td>
           </tr>`;
       }).join("");
     }
 
+    function openOpModal(id, suggested) {
+      document.getElementById("opReqId").value = id;
+      document.getElementById("opCatSelect").value = suggested;
+      document.getElementById("opComment").value = "";
+      document.getElementById("opModal").classList.add("open");
+    }
+
+    async function submitOpConfirm() {
+      const id = document.getElementById("opReqId").value;
+      const res = await fetch(`/api/requests/${id}/operator-confirm`, {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          category: document.getElementById("opCatSelect").value,
+          comment: document.getElementById("opComment").value
+        })
+      });
+      if (!res.ok) alert((await res.json()).detail);
+      closeModals();
+      loadRequests();
+    }
+
+    function openRetModal(id, currentCat) {
+      document.getElementById("retReqId").value = id;
+      document.getElementById("retCatSelect").value = currentCat;
+      document.getElementById("retComment").value = "";
+      document.getElementById("retModal").classList.add("open");
+    }
+
+    async function submitReturn() {
+      const id = document.getElementById("retReqId").value;
+      const res = await fetch(`/api/requests/${id}/return`, {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          reason_code: document.getElementById("retReasonSelect").value,
+          correct_category: document.getElementById("retCatSelect").value,
+          comment: document.getElementById("retComment").value
+        })
+      });
+      if (!res.ok) alert((await res.json()).detail);
+      closeModals();
+      loadRequests();
+    }
+
     async function clarify(id) {
-      const extra = prompt("Введите недостающие данные от имени клиента (например: договор ДГ-2026-104, вчера):");
+      const extra = prompt("Введите ответ клиента на уточнение (например: договор ДГ-2026-104, вчера):");
       if (!extra) return;
       const res = await fetch(`/api/requests/${id}/clarify`, {
         method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({extra_text: extra})
@@ -135,26 +339,82 @@
       loadRequests();
     }
 
-    async function opConfirm(id, suggested) {
-      const cat = prompt("Подтвердите категорию (question, service_request, tech_issue, complaint, suggestion):", suggested);
-      if (!cat) return;
-      const res = await fetch(`/api/requests/${id}/operator-confirm`, {
-        method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({category: cat, comment: "Проверено оператором КЦ"})
-      });
-      if (!res.ok) alert((await res.json()).detail);
-      loadRequests();
-    }
-
     async function showLog(id, num) {
       const res = await fetch(`/api/requests/${id}/decisions`);
-      const data = await res.json();
       document.getElementById("logCard").style.display = "block";
       document.getElementById("logTitle").textContent = num;
-      document.getElementById("logContent").textContent = JSON.stringify(data, null, 2);
+      document.getElementById("logContent").textContent = JSON.stringify(await res.json(), null, 2);
     }
 
-    loadRequests();
+    async function loadLearning() {
+      const [corrRes, runsRes] = await Promise.all([
+        fetch("/api/admin/corrections"), fetch("/api/admin/training-runs")
+      ]);
+      const corrs = await corrRes.json();
+      const runs = await runsRes.json();
+      document.getElementById("corrTable").innerHTML = corrs.map(c => `
+        <tr>
+          <td>${c.id}</td><td>${c.source}</td><td>${c.actor_id}</td>
+          <td>${c.reason_label}</td><td>${c.old_category || '—'} → <b>${c.correct_category}</b></td><td>${c.subject}</td>
+        </tr>`).join("") || "<tr><td colspan='6'>Пока нет проверенных исправлений</td></tr>";
+
+      document.getElementById("runsTable").innerHTML = runs.map(r => `
+        <tr>
+          <td><b>${r.version}</b></td><td>${r.base_samples} + ${r.correction_samples}</td>
+          <td>${r.accuracy_before} → <b>${r.accuracy_after}</b></td>
+          <td>${r.f1_before} → <b>${r.f1_after}</b></td>
+          <td><span class="badge ${r.accepted ? 'ok' : 'breached'}">${r.accepted ? 'Принята' : 'Откат'}</span></td>
+          <td>${r.note}</td>
+        </tr>`).join("") || "<tr><td colspan='6'>Дообучение ещё не запускалось</td></tr>";
+    }
+
+    async function triggerRetrain() {
+      const res = await fetch("/api/admin/retrain", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("retrainResult").innerHTML = `<span style="color:#991b1b">${data.detail}</span>`;
+        return;
+      }
+      document.getElementById("retrainResult").innerHTML =
+        `<div class="badge ${data.accepted ? 'ok' : 'breached'}">${data.note}</div>
+         <p style="font-size:13px;">Accuracy: ${data.accuracy_before} → <b>${data.accuracy_after}</b> |
+         F1-macro: ${data.f1_before} → <b>${data.f1_after}</b> (исправлений: ${data.correction_samples})</p>`;
+      loadMeta();
+      loadLearning();
+    }
+
+    async function loadRules() {
+      const rules = await (await fetch("/api/admin/rules")).json();
+      document.getElementById("thDefLow").value = rules.thresholds.default.low;
+      document.getElementById("thDefHigh").value = rules.thresholds.default.high;
+      document.getElementById("thCmpLow").value = rules.thresholds.complaint.low;
+      document.getElementById("thCmpHigh").value = rules.thresholds.complaint.high;
+      ["P1","P2","P3","P4","P5"].forEach(p => document.getElementById("sla" + p).value = rules.sla_hours[p]);
+      document.getElementById("routingFields").innerHTML = Object.entries(rules.routing).map(([k, v]) => `
+        <label class="lbl">${META.categories[k] || k}</label>
+        <input data-route="${k}" value="${v}" />`).join("");
+    }
+
+    async function saveRules() {
+      const routing = {};
+      document.querySelectorAll("[data-route]").forEach(el => routing[el.dataset.route] = el.value);
+      const body = {
+        thresholds: {
+          default: { low: parseFloat(thDefLow.value), high: parseFloat(thDefHigh.value) },
+          complaint: { low: parseFloat(thCmpLow.value), high: parseFloat(thCmpHigh.value) }
+        },
+        sla_hours: { P1: +slaP1.value, P2: +slaP2.value, P3: +slaP3.value, P4: +slaP4.value, P5: +slaP5.value },
+        routing
+      };
+      const res = await fetch("/api/admin/rules", {
+        method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      document.getElementById("rulesMsg").textContent = res.ok ? "Сохранено и сразу применяется!" : data.detail;
+      document.getElementById("rulesMsg").style.color = res.ok ? "#166534" : "#991b1b";
+    }
+
+    loadMeta().then(() => loadRequests());
     setInterval(loadRequests, 5000);
   </script>
 </body>

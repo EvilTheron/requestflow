@@ -84,3 +84,51 @@ def _forbid_decision_update(mapper, connection, target):
 @event.listens_for(DecisionLog, "before_delete")
 def _forbid_decision_delete(mapper, connection, target):
     raise ValueError("DecisionLog работает в режиме append-only: удаление записей запрещено (Т8)")
+
+
+class VerifiedCorrection(Base):
+    """Выборка проверенных исправлений (Т5): фиксируются ТОЛЬКО решения человека."""
+    __tablename__ = "verified_corrections"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("requests.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    source: Mapped[str] = mapped_column(String(32))         # specialist_return | operator_override
+    actor_id: Mapped[str] = mapped_column(String(64))
+    reason_code: Mapped[str] = mapped_column(String(64))    # код причины из закрытого справочника
+    reason_label: Mapped[str] = mapped_column(String(160))
+    old_category: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    correct_category: Mapped[str] = mapped_column(String(32))
+
+    subject: Mapped[str] = mapped_column(String(200))
+    masked_text: Mapped[str] = mapped_column(Text)          # храним строго маскированный текст (Закон № 99-З)
+    approved_for_training: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ModelTrainingRun(Base):
+    """История версий и валидации дообучения классификатора до/после (Т5)."""
+    __tablename__ = "model_training_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    version: Mapped[str] = mapped_column(String(64))
+    base_samples: Mapped[int] = mapped_column(Integer)
+    correction_samples: Mapped[int] = mapped_column(Integer)
+
+    accuracy_before: Mapped[float] = mapped_column(Float)
+    f1_before: Mapped[float] = mapped_column(Float)
+    accuracy_after: Mapped[float] = mapped_column(Float)
+    f1_after: Mapped[float] = mapped_column(Float)
+    accepted: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str] = mapped_column(String(255), default="")
+
+
+class RuleConfig(Base):
+    """Настройка порогов, SLA и маршрутизации без правки кода (сопровождаемость)."""
+    __tablename__ = "rule_configs"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value_json: Mapped[str] = mapped_column(Text)
+    updated_by: Mapped[str] = mapped_column(String(64), default="system")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

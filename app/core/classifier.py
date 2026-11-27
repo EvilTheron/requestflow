@@ -15,6 +15,7 @@ from app.core.pii_masker import mask_pii
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 DATASET_PATH = BASE_DIR / "data" / "synthetic_dataset.json"
+EVAL_PATH = BASE_DIR / "data" / "eval_dataset.json"
 MODELS_DIR = BASE_DIR / "data" / "models"
 MODEL_PATH = MODELS_DIR / "classifier_latest.joblib"
 
@@ -42,44 +43,59 @@ class RequestClassifier:
         self.version: str = "untrained"
         self.metrics: dict[str, float] = {}
 
-    def train(
-        self,
-        extra_samples: list[dict] | None = None,
-        version: str | None = None,
-    ) -> dict:
-        """Обучает TF-IDF + LogisticRegression на датасете (+ проверенных исправлениях на Шаге 3)."""
+    def _build_pipeline(self) -> Pipeline:
+        return Pipeline(
+            [
+                ("tfidf", TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True, max_features=3500)),
+                ("clf", LogisticRegression(C=4.0, max_iter=1000, random_state=42)),
+            ]
+        )
+
+    def _evaluate_pipeline(self, pipe: Pipeline) -> tuple[float, float]:
+        """Считает accuracy и F1-macro на независимой контрольной выборке eval_dataset.json."""
+        if EVAL_PATH.exists():
+            eval_records = json.loads(EVAL_PATH.read_text(encoding="utf-8"))
+            x_eval = [mask_pii(f"{r['subject']} {r['text']}").masked_text for r in eval_records]
+            y_eval = [r["category"] for r in eval_records]
+            y_pred = pipe.predict(x_eval)
+            return (
+                round(float(accuracy_score(y_eval, y_pred)), 4),
+                round(float(f1_score(y_eval, y_pred, average="macro")), 4),
+            )
+        return 0.0, 0.0
+
+    def evaluate_current(self) -> dict[str, float]:
+        if self.pipeline is None:
+            self.load_or_train()
+        assert self.pipeline is not None
+        acc, f1 = self._evaluate_pipeline(self.pipeline)
+        return {"accuracy": acc, "f1_macro": f1}
+
+    def train(self, version: str = "ml-v1") -> dict:
+        """Базовое обучение на синтетическом датасете."""
         if not DATASET_PATH.exists():
             raise FileNotFoundError(f"Не найден датасет: {DATASET_PATH}")
 
         raw_records = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
-        if extra_samples:
-            raw_records = raw_records + extra_samples
-
-
         texts = [mask_pii(f"{r['subject']} {r['text']}").masked_text for r in raw_records]
         labels = [r["category"] for r in raw_records]
 
-        x_train, x_test, y_train, y_test = train_test_split(
-            texts, labels, test_size=0.2, random_state=42, stratify=labels
-        )
-
-        pipe = Pipeline(
-            [
-                ("tfidf", TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True, max_features=3000)),
-                ("clf", LogisticRegression(C=4.0, max_iter=1000, random_state=42)),
-            ]
-        )
-        pipe.fit(x_train, y_train)
-
-        y_pred = pipe.predict(x_test)
-        acc = round(float(accuracy_score(y_test, y_pred)), 4)
-        f1 = round(float(f1_score(y_test, y_pred, average="macro")), 4)
-
-
-        pipe.fit(texts, labels)
+        pipe = self._build_pipeline()
+        if EVAL_PATH.exists():
+            pipe.fit(texts, labels)
+            acc, f1 = self._evaluate_pipeline(pipe)
+        else:
+            x_tr, x_te, y_tr, y_te = train_test_split(
+                texts, labels, test_size=0.2, random_state=42, stratify=labels
+            )
+            pipe.fit(x_tr, y_tr)
+            y_pred = pipe.predict(x_te)
+            acc = round(float(accuracy_score(y_te, y_pred)), 4)
+            f1 = round(float(f1_score(y_te, y_pred, average="macro")), 4)
+            pipe.fit(texts, labels)
 
         self.pipeline = pipe
-        self.version = version or f"ml-v{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
+        self.version = version
         self.metrics = {"accuracy": acc, "f1_macro": f1, "samples": len(texts)}
 
         MODELS_DIR.mkdir(parents=True, exist_ok=True)
@@ -88,6 +104,66 @@ class RequestClassifier:
             MODEL_PATH,
         )
         return {"version": self.version, **self.metrics}
+
+    def retrain_with_corrections(
+        self,
+        corrections: list[dict],
+        correction_weight: float = 3.0,
+    ) -> dict:
+        """
+        Т5: дообучение на проверенных исправлениях человека с замером качества ДО и ПОСЛЕ.
+        Если F1-macro деградирует > 0.01, новая версия отклоняется (защита от закрепления ошибок).
+        """
+        if self.pipeline is None:
+            self.load_or_train()
+
+        before = self.evaluate_current()
+        base_records = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
+
+        texts = [mask_pii(f"{r['subject']} {r['text']}").masked_text for r in base_records]
+        labels = [r["category"] for r in base_records]
+        weights = [1.0] * len(base_records)
+
+        for corr in corrections:
+            texts.append(f"{corr['subject']} {corr['masked_text']}")
+            labels.append(corr["correct_category"])
+            weights.append(correction_weight)
+
+        candidate = self._build_pipeline()
+        candidate.fit(texts, labels, clf__sample_weight=weights)
+
+        after_acc, after_f1 = self._evaluate_pipeline(candidate)
+        new_version = f"ml-v{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+
+        accepted = after_f1 >= (before["f1_macro"] - 0.01)
+        if accepted:
+            self.pipeline = candidate
+            self.version = new_version
+            self.metrics = {
+                "accuracy": after_acc,
+                "f1_macro": after_f1,
+                "samples": len(texts),
+                "corrections": len(corrections),
+            }
+            MODELS_DIR.mkdir(parents=True, exist_ok=True)
+            bundle = {"pipeline": self.pipeline, "version": self.version, "metrics": self.metrics}
+            joblib.dump(bundle, MODEL_PATH)
+            joblib.dump(bundle, MODELS_DIR / f"{new_version}.joblib")
+            note = "Новая версия модели принята и активирована"
+        else:
+            note = "Откат: качество на контрольной выборке снизилось ниже допустимого порога"
+
+        return {
+            "version": new_version if accepted else self.version,
+            "base_samples": len(base_records),
+            "correction_samples": len(corrections),
+            "accuracy_before": before["accuracy"],
+            "f1_before": before["f1_macro"],
+            "accuracy_after": after_acc,
+            "f1_after": after_f1,
+            "accepted": accepted,
+            "note": note,
+        }
 
     def load_or_train(self) -> None:
         if MODEL_PATH.exists():
@@ -113,11 +189,10 @@ class RequestClassifier:
         best_cat = str(classes[best_idx])
         best_conf = round(float(probs[best_idx]), 4)
 
-
         cfg = thresholds or DEFAULT_THRESHOLDS
         cat_cfg = cfg.get(best_cat, cfg["default"])
-        high_th = cat_cfg["high"]
-        low_th = cat_cfg["low"]
+        high_th = float(cat_cfg["high"])
+        low_th = float(cat_cfg["low"])
 
         if best_conf >= high_th:
             route_mode = "auto"
@@ -125,7 +200,6 @@ class RequestClassifier:
             route_mode = "operator_suggest"
         else:
             route_mode = "operator_manual"
-
 
         vectorizer: TfidfVectorizer = self.pipeline.named_steps["tfidf"]
         clf: LogisticRegression = self.pipeline.named_steps["clf"]
@@ -158,20 +232,4 @@ classifier = RequestClassifier()
 
 if __name__ == "__main__":
     info = classifier.train(version="ml-v1")
-    print("Модель обучена:", info)
-
-    samples = [
-        "Не могу войти в кабинет по договору ДГ-2026-104, выдаёт ошибку 502. Тел +375291112233",
-        "Жалоба! Списали 120 BYN дважды по договору 482910-Б, Иванов Иван Иванович требует возврат!",
-        "Добрый день, тут непонятная ситуация с нашим взаимодействием, прошу связаться.",
-    ]
-    for s in samples:
-        m = mask_pii(s)
-        res = classifier.predict(m.masked_text)
-        print("\nИсходник:", s)
-        print("Маскирован:", m.masked_text, "| Скрыто ПД:", m.found_types)
-        print(
-            f"Категория: {res.category} | Уверенность: {res.confidence} "
-            f"(пороги {res.low_threshold}/{res.high_threshold}) -> {res.route_mode}"
-        )
-        print("Ключевые признаки (для Т8):", res.top_features)
+    print("Честная оценка ml-v1 на независимой выборке eval_dataset.json:", info)
