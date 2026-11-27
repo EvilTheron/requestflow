@@ -8,6 +8,7 @@ from app.api.requests import router as requests_router
 from app.config import settings
 from app.core.sla_scheduler import start_sla_scheduler, stop_sla_scheduler
 from app.db.database import Base, engine
+from app.core.classifier import classifier
 
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -16,6 +17,7 @@ templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    classifier.load_or_train()
     start_sla_scheduler()
     yield
     stop_sla_scheduler()

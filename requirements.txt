@@ -5,3 +5,6 @@ pydantic-settings
 apscheduler>=3.11,<4.0
 jinja2
 python-multipart
+scikit-learn
+joblib
+pytest

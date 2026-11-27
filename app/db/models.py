@@ -35,6 +35,11 @@ class Request(Base):
     assignee_group: Mapped[str | None] = mapped_column(String(64), nullable=True)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     reassign_count: Mapped[int] = mapped_column(Integer, default=0)
+    route_mode: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    ml_suggested_category: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    missing_fields_json: Mapped[str] = mapped_column(Text, default="[]")
+    clarification_question: Mapped[str | None] = mapped_column(Text, nullable=True)
+    possible_duplicates_json: Mapped[str] = mapped_column(Text, default="[]")
 
     sla_started_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     sla_warn_at: Mapped[datetime] = mapped_column(DateTime)

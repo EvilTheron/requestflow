@@ -2,55 +2,46 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <title>RequestFlow — Ядро прототипа</title>
+  <title>RequestFlow — Шаг 2: Интеллект и надёжность</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 1050px; margin: 24px auto; padding: 0 16px; color: #1f2937; }
+    body { font-family: system-ui, sans-serif; max-width: 1200px; margin: 24px auto; padding: 0 16px; color: #1f2937; }
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
     .card { border: 1px solid #d1d5db; border-radius: 8px; padding: 16px; margin-bottom: 20px; background: #fff; }
     input, textarea, select, button { width: 100%; padding: 8px; margin: 6px 0 12px; box-sizing: border-box; }
     button { background: #1d4ed8; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; }
     button.sec { background: #4b5563; width: auto; padding: 5px 10px; margin: 2px; font-size: 12px; }
-    table { width: 100%; border-collapse: collapse; font-size: 14px; }
-    th, td { border-bottom: 1px solid #e5e7eb; padding: 8px; text-align: left; }
-    .badge { padding: 2px 8px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+    button.warn { background: #b45309; }
+    button.okbtn { background: #15803d; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom: 1px solid #e5e7eb; padding: 8px; text-align: left; vertical-align: top; }
+    .badge { padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; display: inline-block; }
     .ok { background: #dcfce7; color: #166534; }
     .warning { background: #fef9c3; color: #854d0e; }
     .breached { background: #fee2e2; color: #991b1b; }
+    .dup { background: #ede9fe; color: #5b21b6; margin-top: 4px; }
+    .chk { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 8px; }
+    .chk input { width: auto; margin: 0; }
     pre { background: #f3f4f6; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
   </style>
 </head>
 <body>
-  <h1>RequestFlow — Прототип (Шаг 1: Ядро)</h1>
+  <h1>RequestFlow — Прототип (Шаг 2: Интеллект, Т3/Т4, ПД и резервный режим)</h1>
 
   <div class="grid">
     <div class="card">
-      <h3>Новое обращение (Т1 + Т2)</h3>
+      <h3>Новое обращение (Т1–Т4)</h3>
       <form id="reqForm">
         <input name="client_name" placeholder="Имя клиента" required />
         <select name="client_type">
           <option value="individual">Физическое лицо</option>
-          <option value="legal">Юридическое лицо</option>
+          <option value="legal">Юридическое лицо (повышает влияние)</option>
         </select>
         <input name="client_contact" placeholder="Email или телефон" required />
         <input name="subject" placeholder="Тема обращения" required />
-        <textarea name="raw_text" rows="3" placeholder="Текст обращения" required></textarea>
-        <div class="grid">
-          <select name="impact">
-            <option value="low">Влияние: низкое</option>
-            <option value="medium" selected>Влияние: среднее</option>
-            <option value="high">Влияние: высокое</option>
-          </select>
-          <select name="urgency">
-            <option value="low">Срочность: низкая</option>
-            <option value="medium" selected>Срочность: средняя</option>
-            <option value="high">Срочность: высокая</option>
-          </select>
-        </div>
-        <label style="display:flex;align-items:center;gap:8px;font-size:13px;">
-          <input type="checkbox" id="demoSla" style="width:auto;margin:0;" />
-          Демо-режим SLA (20 сек, чтобы сразу увидеть предупреждение и эскалацию Т6)
-        </label>
-        <button type="submit">Отправить обращение</button>
+        <textarea name="raw_text" rows="3" placeholder="Текст обращения (можно с номером договора, датой, телефоном)" required></textarea>
+        <label class="chk"><input type="checkbox" id="demoSla" /> Демо-режим SLA (20 сек)</label>
+        <label class="chk"><input type="checkbox" id="simFail" /> Симулировать сбой ML (проверка резервного режима)</label>
+        <button type="submit">Отправить в RequestFlow</button>
       </form>
       <div id="confirmBox"></div>
     </div>
@@ -65,12 +56,12 @@
 
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;">
-      <h3>Реестр обращений (автообновление каждые 5 сек)</h3>
+      <h3>Реестр обращений</h3>
       <button class="sec" onclick="loadRequests()">Обновить</button>
     </div>
     <table>
       <thead>
-        <tr><th>Номер</th><th>Клиент</th><th>Тема</th><th>Приоритет</th><th>Статус</th><th>SLA (Т6)</th><th>Действия</th></tr>
+        <tr><th>Номер</th><th>Тема / Клиент</th><th>Категория / Уверенность</th><th>Статус / Группа</th><th>SLA</th><th>Действия</th></tr>
       </thead>
       <tbody id="reqTable"></tbody>
     </table>
@@ -87,11 +78,15 @@
       const fd = new FormData(e.target);
       const body = Object.fromEntries(fd.entries());
       if (document.getElementById("demoSla").checked) body.demo_sla_seconds = 20;
+      if (document.getElementById("simFail").checked) body.simulate_ml_failure = true;
       const res = await fetch("/api/requests", {
         method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
       });
       const data = await res.json();
-      document.getElementById("confirmBox").innerHTML = `<p><b>Автоподтверждение (Т2):</b> ${data.confirmation_message}</p>`;
+      let extra = data.possible_duplicates?.length
+        ? `<p style="color:#5b21b6"><b>Возможные дубли (без автосклейки):</b> ${data.possible_duplicates.map(d => d.public_number + ' (' + d.similarity + ')').join(', ')}</p>`
+        : "";
+      document.getElementById("confirmBox").innerHTML = `<p><b>Автоподтверждение (Т2):</b> ${data.confirmation_message}</p>${extra}`;
       e.target.reset();
       loadRequests();
     });
@@ -108,27 +103,44 @@
     async function loadRequests() {
       const res = await fetch("/api/requests");
       const items = await res.json();
-      document.getElementById("reqTable").innerHTML = items.map(r => `
-        <tr>
-          <td><b>${r.public_number}</b></td>
-          <td>${r.client_name}</td>
-          <td>${r.subject}</td>
-          <td>${r.priority_code}</td>
-          <td>${r.status_label}</td>
-          <td><span class="badge ${r.sla_status}">${r.sla_status}</span></td>
-          <td>
-            <button class="sec" onclick="setStatus(${r.id}, 'waiting_clarification')">Уточнение</button>
-            <button class="sec" onclick="setStatus(${r.id}, 'assigned')">Назначить</button>
-            <button class="sec" onclick="showLog(${r.id}, '${r.public_number}')">Журнал Т8</button>
-          </td>
-        </tr>
-      `).join("");
+      document.getElementById("reqTable").innerHTML = items.map(r => {
+        const dups = r.possible_duplicates.length
+          ? `<div class="badge dup">Дубль? ${r.possible_duplicates.map(d => d.public_number).join(', ')}</div>` : "";
+        const clar = r.clarification_question
+          ? `<div style="font-size:11px;color:#b45309;margin-top:4px;">Уточнение: ${r.clarification_question}</div>` : "";
+        const actionBtn = r.status === "waiting_clarification"
+          ? `<button class="sec warn" onclick="clarify(${r.id})">Ответить (клиент)</button>`
+          : r.status === "operator_review"
+          ? `<button class="sec okbtn" onclick="opConfirm(${r.id}, '${r.ml_suggested_category || 'question'}')">Подтвердить (оператор)</button>`
+          : "";
+        return `
+          <tr>
+            <td><b>${r.public_number}</b><br><span class="badge">${r.priority_code}</span>${dups}</td>
+            <td><b>${r.subject}</b><br><small>${r.client_name}</small>${clar}</td>
+            <td>${r.category_label}<br><small>conf: ${r.confidence ?? '—'} | ${r.route_mode}</small></td>
+            <td>${r.status_label}<br><small>${r.assignee_group || '—'}</small></td>
+            <td><span class="badge ${r.sla_status}">${r.sla_status}</span></td>
+            <td>${actionBtn}<button class="sec" onclick="showLog(${r.id}, '${r.public_number}')">Журнал Т8</button></td>
+          </tr>`;
+      }).join("");
     }
 
-    async function setStatus(id, st) {
-      const res = await fetch(`/api/requests/${id}/status`, {
-        method: "PATCH", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({new_status: st, comment: "Ручной переход из панели"})
+    async function clarify(id) {
+      const extra = prompt("Введите недостающие данные от имени клиента (например: договор ДГ-2026-104, вчера):");
+      if (!extra) return;
+      const res = await fetch(`/api/requests/${id}/clarify`, {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({extra_text: extra})
+      });
+      if (!res.ok) alert((await res.json()).detail);
+      loadRequests();
+    }
+
+    async function opConfirm(id, suggested) {
+      const cat = prompt("Подтвердите категорию (question, service_request, tech_issue, complaint, suggestion):", suggested);
+      if (!cat) return;
+      const res = await fetch(`/api/requests/${id}/operator-confirm`, {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({category: cat, comment: "Проверено оператором КЦ"})
       });
       if (!res.ok) alert((await res.json()).detail);
       loadRequests();
