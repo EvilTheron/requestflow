@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: requestflow
+      POSTGRES_PASSWORD: requestflow
+      POSTGRES_DB: requestflow
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U requestflow -d requestflow"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  crm_mock:
+    build: .
+    command: uvicorn crm_mock.main:app --host 0.0.0.0 --port 8001
+    ports:
+      - "8001:8001"
+
+  requestflow:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      crm_mock:
+        condition: service_started
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://requestflow:requestflow@db:5432/requestflow
+      CRM_MOCK_URL: http://crm_mock:8001
+      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: qwen2.5:3b
+      OLLAMA_TIMEOUT_SEC: "45.0"
+      JWT_SECRET: requestflow-local-on-premise-secret
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  pgdata:

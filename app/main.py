@@ -11,6 +11,7 @@ from app.core.classifier import classifier
 from app.core.rules_store import ensure_default_rules
 from app.core.sla_scheduler import start_sla_scheduler, stop_sla_scheduler
 from app.db.database import Base, SessionLocal, engine
+from app.api.auth import router as auth_router
 
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -33,6 +34,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
 app.include_router(requests_router)
 app.include_router(admin_router)
+app.include_router(auth_router)
 
 
 @app.get("/", response_class=HTMLResponse)

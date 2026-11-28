@@ -17,6 +17,7 @@ from app.core.pipeline import (
     process_new_request,
     return_by_specialist,
 )
+from app.core.security import require_roles  # <-- RBAC/JWT
 from app.db.database import get_db
 from app.db.models import DecisionLog, Request, utcnow
 
@@ -38,7 +39,6 @@ class RequestCreate(BaseModel):
 
 class StatusUpdate(BaseModel):
     new_status: RequestStatus
-    actor_id: str = Field(default="operator_1")
     comment: str = Field(default="")
 
 
@@ -48,7 +48,12 @@ class ClarificationPayload(BaseModel):
 
 class OperatorConfirmPayload(BaseModel):
     category: RequestCategory
-    actor_id: str = Field(default="operator_1")
+    comment: str = Field(default="")
+
+
+class SpecialistReturnPayload(BaseModel):
+    reason_code: str
+    correct_category: RequestCategory | None = None
     comment: str = Field(default="")
 
 
@@ -106,11 +111,11 @@ def list_requests(db: Session = Depends(get_db)):
             "status_label": STATUS_LABELS.get(RequestStatus(r.status), r.status),
             "clarification_question": r.clarification_question,
             "possible_duplicates": json.loads(r.possible_duplicates_json or "[]"),
-            "sla_status": r.sla_status,
-            "sla_deadline_at": r.sla_deadline_at,
             "reassign_count": r.reassign_count,
             "llm_status": r.llm_status,
             "llm_entities": json.loads(r.llm_entities_json or "{}"),
+            "sla_status": r.sla_status,
+            "sla_deadline_at": r.sla_deadline_at,
         }
         for r in items
     ]
@@ -136,13 +141,20 @@ def submit_clarification(request_id: int, payload: ClarificationPayload, db: Ses
 
 
 @router.post("/{request_id}/operator-confirm")
-def operator_confirm(request_id: int, payload: OperatorConfirmPayload, db: Session = Depends(get_db)):
+def operator_confirm(
+    request_id: int,
+    payload: OperatorConfirmPayload,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles("operator", "admin")),  # <-- RBAC/JWT
+):
     """Т4: ручное подтверждение оператором -> сразу на назначение без повторного вызова ML."""
     req = db.query(Request).filter(Request.id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="Обращение не найдено")
     try:
-        req = confirm_by_operator(db, req, payload.category, payload.actor_id, payload.comment)
+        req = confirm_by_operator(
+            db, req, payload.category, user["username"], payload.comment  # <-- RBAC/JWT
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {
@@ -154,15 +166,14 @@ def operator_confirm(request_id: int, payload: OperatorConfirmPayload, db: Sessi
         "clarification_question": req.clarification_question,
     }
 
-class SpecialistReturnPayload(BaseModel):
-    reason_code: str
-    correct_category: RequestCategory | None = None
-    actor_id: str = Field(default="specialist_1")
-    comment: str = Field(default="")
-
 
 @router.post("/{request_id}/return")
-def specialist_return(request_id: int, payload: SpecialistReturnPayload, db: Session = Depends(get_db)):
+def specialist_return(
+    request_id: int,
+    payload: SpecialistReturnPayload,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles("specialist", "admin")),  # <-- RBAC/JWT
+):
     """Т5: возврат обращения специалистом с обязательной причиной из справочника."""
     req = db.query(Request).filter(Request.id == request_id).first()
     if not req:
@@ -173,7 +184,7 @@ def specialist_return(request_id: int, payload: SpecialistReturnPayload, db: Ses
             req,
             reason_code=payload.reason_code,
             correct_category=payload.correct_category,
-            actor_id=payload.actor_id,
+            actor_id=user["username"],  # <-- RBAC/JWT
             comment=payload.comment,
         )
     except ValueError as e:
@@ -211,7 +222,12 @@ def check_status(public_number: str, db: Session = Depends(get_db)):
 
 
 @router.patch("/{request_id}/status")
-def update_status(request_id: int, payload: StatusUpdate, db: Session = Depends(get_db)):
+def update_status(
+    request_id: int,
+    payload: StatusUpdate,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles("operator", "specialist", "admin")),  # <-- RBAC/JWT
+):
     req = db.query(Request).filter(Request.id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="Обращение не найдено")
@@ -229,7 +245,7 @@ def update_status(request_id: int, payload: StatusUpdate, db: Session = Depends(
         DecisionLog(
             request_id=req.id,
             actor_type="human",
-            actor_id=payload.actor_id,
+            actor_id=user["username"],  # <-- RBAC/JWT
             action="status_changed",
             basis="manual:lifecycle_transition",
             details_json=json.dumps(

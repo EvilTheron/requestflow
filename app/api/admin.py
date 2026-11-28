@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.classifier import classifier
 from app.core.lifecycle import CATEGORY_LABELS
 from app.core.rules_store import RETURN_REASONS, get_all_rules, update_rule
+from app.core.security import require_roles  # <-- RBAC/JWT
 from app.db.database import get_db
 from app.db.models import LlmMetric, ModelTrainingRun, VerifiedCorrection
 
@@ -15,8 +16,8 @@ class RulesUpdatePayload(BaseModel):
     thresholds: dict[str, dict[str, float]] | None = None
     routing: dict[str, str] | None = None
     sla_hours: dict[str, int] | None = None
-    actor_id: str = Field(default="admin_1")
     llm: dict | None = None
+
 
 @router.get("/meta")
 def get_meta():
@@ -35,8 +36,14 @@ def list_rules(db: Session = Depends(get_db)):
 
 
 @router.put("/rules")
-def save_rules(payload: RulesUpdatePayload, db: Session = Depends(get_db)):
-    """Обновляет пороги уверенности, маршрутизацию и SLA без правки кода и перезапуска."""
+def save_rules(
+    payload: RulesUpdatePayload,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles("admin")),  # <-- RBAC/JWT
+):
+    """Обновляет пороги уверенности, маршрутизацию, SLA и тумблер LLM без правки кода."""
+    actor_id = user["username"]  # <-- RBAC/JWT
+
     if payload.thresholds is not None:
         for grp, vals in payload.thresholds.items():
             if not (0.0 < vals["low"] < vals["high"] <= 1.0):
@@ -44,18 +51,18 @@ def save_rules(payload: RulesUpdatePayload, db: Session = Depends(get_db)):
                     status_code=400,
                     detail=f"Некорректные пороги для {grp}: должно выполняться 0 < low < high <= 1",
                 )
-        update_rule(db, "thresholds", payload.thresholds, payload.actor_id)
+        update_rule(db, "thresholds", payload.thresholds, actor_id)
 
     if payload.routing is not None:
-        update_rule(db, "routing", payload.routing, payload.actor_id)
+        update_rule(db, "routing", payload.routing, actor_id)
 
     if payload.sla_hours is not None:
-        update_rule(db, "sla_hours", payload.sla_hours, payload.actor_id)
+        update_rule(db, "sla_hours", payload.sla_hours, actor_id)
 
     if payload.llm is not None:
-        update_rule(db, "llm", payload.llm, payload.actor_id)
+        update_rule(db, "llm", payload.llm, actor_id)
 
-    return {"status": "updated", "rules": get_all_rules(db)}
+    return {"status": "updated", "updated_by": actor_id, "rules": get_all_rules(db)}
 
 
 @router.get("/corrections")
@@ -80,7 +87,10 @@ def list_corrections(db: Session = Depends(get_db)):
 
 
 @router.post("/retrain")
-def retrain_model(db: Session = Depends(get_db)):
+def retrain_model(
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles("admin")),  # <-- RBAC/JWT
+):
     """Т5: дообучение классификатора на проверенных исправлениях с проверкой качества ДО и ПОСЛЕ."""
     rows = (
         db.query(VerifiedCorrection)
@@ -112,7 +122,7 @@ def retrain_model(db: Session = Depends(get_db)):
         accuracy_after=result["accuracy_after"],
         f1_after=result["f1_after"],
         accepted=result["accepted"],
-        note=result["note"],
+        note=f"{result['note']} (запустил: {user['username']})",  # <-- RBAC/JWT
     )
     db.add(run)
     db.commit()
@@ -138,6 +148,7 @@ def list_training_runs(db: Session = Depends(get_db)):
         }
         for r in rows
     ]
+
 
 @router.get("/llm-metrics")
 def get_llm_metrics(db: Session = Depends(get_db)):

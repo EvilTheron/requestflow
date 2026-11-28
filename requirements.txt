@@ -9,3 +9,5 @@ scikit-learn
 joblib
 pytest
 httpx
+PyJWT
+psycopg[binary]

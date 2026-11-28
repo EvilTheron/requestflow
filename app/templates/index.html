@@ -2,10 +2,10 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <title>RequestFlow — Шаг 3: Т5 и настройка правил</title>
+  <title>RequestFlow — Прототип электронного сотрудника</title>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 1240px; margin: 20px auto; padding: 0 16px; color: #1f2937; background: #f9fafb; }
-    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
     .tab { padding: 10px 16px; border: 1px solid #d1d5db; background: #fff; border-radius: 6px; cursor: pointer; font-weight: 600; color: #374151; width: auto; margin: 0; }
     .tab.active { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
     .panel { display: none; }
@@ -21,7 +21,7 @@
     button.danger { background: #b91c1c; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { border-bottom: 1px solid #e5e7eb; padding: 8px; text-align: left; vertical-align: top; }
-    .badge { padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; display: inline-block; background: #e5e7eb; }
+    .badge { padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; display: inline-block; background: #e5e7eb; margin-right: 4px; }
     .ok { background: #dcfce7; color: #166534; }
     .warning { background: #fef9c3; color: #854d0e; }
     .breached { background: #fee2e2; color: #991b1b; }
@@ -29,22 +29,35 @@
     .chk { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 8px; }
     .chk input { width: auto; margin: 0; }
     pre { background: #f3f4f6; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
-    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); align-items: center; justify-content: center; }
+    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); align-items: center; justify-content: center; z-index: 10; }
     .modal-bg.open { display: flex; }
     .modal { background: #fff; padding: 20px; border-radius: 10px; width: 460px; max-width: 92%; }
     label.lbl { font-size: 12px; font-weight: 600; color: #4b5563; }
   </style>
 </head>
 <body>
-  <div style="display:flex;justify-content:space-between;align-items:center;">
-    <h2>RequestFlow — Прототип (Шаг 3: Т1–Т8 + Самообучение + Правила без кода)</h2>
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+    <h2 style="margin:6px 0;">RequestFlow — Электронный сотрудник (Т1–Т8, LLM, RBAC, CRM)</h2>
     <span id="modelBadge" class="badge ok">Модель: загрузка...</span>
+  </div>
+
+  <!-- ПАНЕЛЬ РОЛЕЙ RBAC / JWT -->
+  <div class="card" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+    <div style="font-size:13px;">
+      <b>Роль (RBAC / JWT):</b> <span id="authBadge" class="badge warning">Не авторизован (гость / клиент)</span>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button class="sec" onclick="quickLogin('operator', 'operator123')">Войти: Оператор</button>
+      <button class="sec" onclick="quickLogin('specialist', 'specialist123')">Войти: Специалист</button>
+      <button class="sec okbtn" onclick="quickLogin('admin', 'admin123')">Войти: Админ</button>
+      <button class="sec danger" onclick="logout()">Выйти</button>
+    </div>
   </div>
 
   <div class="tabs">
     <button class="tab active" onclick="openTab('tabMain', this)">1. Приём и реестр (Т1–Т8)</button>
     <button class="tab" onclick="openTab('tabLearn', this)">2. Самообучение и возвраты (Т5)</button>
-    <button class="tab" onclick="openTab('tabRules', this)">3. Правила и пороги без кода</button>
+    <button class="tab" onclick="openTab('tabRules', this)">3. Правила, LLM и токены</button>
   </div>
 
   <!-- ВКЛАДКА 1: ОСНОВНОЙ ПОТОК -->
@@ -53,6 +66,12 @@
       <div class="card">
         <h3>Новое обращение (свободный текст клиента)</h3>
         <form id="reqForm">
+          <select name="channel">
+            <option value="web">Канал: Веб-форма на сайте</option>
+            <option value="email">Канал: Электронная почта</option>
+            <option value="telegram">Канал: Мессенджер (Telegram)</option>
+            <option value="mobile_app">Канал: Мобильное приложение</option>
+          </select>
           <input name="client_name" placeholder="Имя клиента" required />
           <select name="client_type">
             <option value="individual">Физическое лицо</option>
@@ -98,10 +117,10 @@
   <!-- ВКЛАДКА 2: САМООБУЧЕНИЕ Т5 -->
   <div id="tabLearn" class="panel">
     <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
         <div>
           <h3 style="margin:0;">Дообучение классификатора на исправлениях человека (Т5)</h3>
-          <small>Оценка качества выполняется на независимой контрольной выборке (40 перефразированных обращений). При деградации F1 > 0.01 срабатывает автооткат.</small>
+          <small>Требуется роль <b>admin</b>. Оценка идёт на независимой контрольной выборке (40 обращений). При падении F1 > 0.01 срабатывает автооткат.</small>
         </div>
         <button style="width:auto;padding:10px 18px;" onclick="triggerRetrain()">Дообучить модель</button>
       </div>
@@ -129,11 +148,10 @@
     </div>
   </div>
 
-  <!-- ВКЛАДКА 3: ПРАВИЛА БЕЗ КОДА -->
-  <!-- ВКЛАДКА 3: ПРАВИЛА БЕЗ КОДА -->
+  <!-- ВКЛАДКА 3: ПРАВИЛА БЕЗ КОДА И ТОКЕНЫ LLM -->
   <div id="tabRules" class="panel">
     <div class="card">
-      <h3>Пороги уверенности (Т4), SLA (Т6) и маршрутизация — изменение без правки кода</h3>
+      <h3>Пороги уверенности (Т4), SLA (Т6), маршрутизация и LLM (роль admin)</h3>
       <div class="grid">
         <div>
           <h4>Двухпороговая схема уверенности</h4>
@@ -190,7 +208,7 @@
   <div id="opModal" class="modal-bg">
     <div class="modal">
       <h3>Проверка оператором КЦ (Т4)</h3>
-      <p style="font-size:13px;color:#4b5563;">После подтверждения обращение пойдёт сразу на назначение без повторного вызова классификатора.</p>
+      <p style="font-size:13px;color:#4b5563;">Требуется роль <b>operator</b> или <b>admin</b>. После подтверждения обращение пойдёт сразу на назначение без повторного вызова ML.</p>
       <input type="hidden" id="opReqId" />
       <label class="lbl">Выберите вид обращения</label>
       <select id="opCatSelect"></select>
@@ -207,7 +225,7 @@
   <div id="retModal" class="modal-bg">
     <div class="modal">
       <h3>Возврат обращения специалистом (Т5)</h3>
-      <p style="font-size:13px;color:#4b5563;">Выберите структурированную причину. Сквозной SLA-таймер при возврате не сбрасывается.</p>
+      <p style="font-size:13px;color:#4b5563;">Требуется роль <b>specialist</b> или <b>admin</b>. Сквозной SLA-таймер при возврате не сбрасывается.</p>
       <input type="hidden" id="retReqId" />
       <label class="lbl">Причина возврата (обязательно)</label>
       <select id="retReasonSelect"></select>
@@ -224,6 +242,46 @@
 
   <script>
     let META = { categories: {}, return_reasons: {} };
+    let JWT_TOKEN = localStorage.getItem("rf_token") || "";
+
+    function authHeaders() {
+      const h = { "Content-Type": "application/json" };
+      if (JWT_TOKEN) h["Authorization"] = "Bearer " + JWT_TOKEN;
+      return h;
+    }
+
+    async function quickLogin(username, password) {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password })
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.detail);
+      JWT_TOKEN = data.access_token;
+      localStorage.setItem("rf_token", JWT_TOKEN);
+      document.getElementById("authBadge").textContent = `${data.full_name} [${data.role}]`;
+      document.getElementById("authBadge").className = "badge ok";
+    }
+
+    function logout() {
+      JWT_TOKEN = "";
+      localStorage.removeItem("rf_token");
+      document.getElementById("authBadge").textContent = "Не авторизован (гость / клиент)";
+      document.getElementById("authBadge").className = "badge warning";
+    }
+
+    async function restoreAuth() {
+      if (!JWT_TOKEN) return;
+      const res = await fetch("/api/auth/me", { headers: authHeaders() });
+      if (res.ok) {
+        const u = await res.json();
+        document.getElementById("authBadge").textContent = `${u.full_name} [${u.role}]`;
+        document.getElementById("authBadge").className = "badge ok";
+      } else {
+        logout();
+      }
+    }
 
     function openTab(id, btn) {
       document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
@@ -261,7 +319,9 @@
       if (document.getElementById("demoSla").checked) body.demo_sla_seconds = 20;
       if (document.getElementById("simFail").checked) body.simulate_ml_failure = true;
       const res = await fetch("/api/requests", {
-        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
       });
       const data = await res.json();
       let extra = data.possible_duplicates?.length
@@ -288,6 +348,8 @@
         const clar = r.clarification_question
           ? `<div style="font-size:11px;color:#b45309;margin-top:4px;">Уточнение: ${r.clarification_question}</div>` : "";
         const reass = r.reassign_count > 0 ? `<div class="badge warning">Возвратов: ${r.reassign_count}</div>` : "";
+        const llmBadge = r.llm_status
+          ? `<span class="badge ${r.llm_status === 'ok' ? 'ok' : r.llm_status === 'blocked_injection' ? 'breached' : 'warning'}">LLM: ${r.llm_status}</span>` : "";
 
         let btns = "";
         if (r.status === "waiting_clarification")
@@ -301,7 +363,7 @@
           <tr>
             <td><b>${r.public_number}</b><br><span class="badge">${r.priority_code}</span>${dups}${reass}</td>
             <td><b>${r.subject}</b><br><small>${r.client_name}</small>${clar}</td>
-            <td>${r.category_label}<br><small>conf: ${r.confidence ?? '—'} | ${r.route_mode}</small></td>
+            <td>${r.category_label}<br><small>conf: ${r.confidence ?? '—'} | ${r.route_mode}</small><br>${llmBadge}</td>
             <td>${r.status_label}<br><small>${r.assignee_group || '—'}</small></td>
             <td><span class="badge ${r.sla_status}">${r.sla_status}</span></td>
             <td>${btns}<button class="sec" onclick="showLog(${r.id}, '${r.public_number}')">Журнал Т8</button></td>
@@ -319,7 +381,8 @@
     async function submitOpConfirm() {
       const id = document.getElementById("opReqId").value;
       const res = await fetch(`/api/requests/${id}/operator-confirm`, {
-        method: "POST", headers: {"Content-Type": "application/json"},
+        method: "POST",
+        headers: authHeaders(),
         body: JSON.stringify({
           category: document.getElementById("opCatSelect").value,
           comment: document.getElementById("opComment").value
@@ -340,7 +403,8 @@
     async function submitReturn() {
       const id = document.getElementById("retReqId").value;
       const res = await fetch(`/api/requests/${id}/return`, {
-        method: "POST", headers: {"Content-Type": "application/json"},
+        method: "POST",
+        headers: authHeaders(),
         body: JSON.stringify({
           reason_code: document.getElementById("retReasonSelect").value,
           correct_category: document.getElementById("retCatSelect").value,
@@ -356,7 +420,9 @@
       const extra = prompt("Введите ответ клиента на уточнение (например: договор ДГ-2026-104, вчера):");
       if (!extra) return;
       const res = await fetch(`/api/requests/${id}/clarify`, {
-        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({extra_text: extra})
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ extra_text: extra })
       });
       if (!res.ok) alert((await res.json()).detail);
       loadRequests();
@@ -371,7 +437,8 @@
 
     async function loadLearning() {
       const [corrRes, runsRes] = await Promise.all([
-        fetch("/api/admin/corrections"), fetch("/api/admin/training-runs")
+        fetch("/api/admin/corrections"),
+        fetch("/api/admin/training-runs")
       ]);
       const corrs = await corrRes.json();
       const runs = await runsRes.json();
@@ -392,7 +459,10 @@
     }
 
     async function triggerRetrain() {
-      const res = await fetch("/api/admin/retrain", { method: "POST" });
+      const res = await fetch("/api/admin/retrain", {
+        method: "POST",
+        headers: authHeaders()
+      });
       const data = await res.json();
       if (!res.ok) {
         document.getElementById("retrainResult").innerHTML = `<span style="color:#991b1b">${data.detail}</span>`;
@@ -404,6 +474,21 @@
          F1-macro: ${data.f1_before} → <b>${data.f1_after}</b> (исправлений: ${data.correction_samples})</p>`;
       loadMeta();
       loadLearning();
+    }
+
+    async function loadRules() {
+      const rules = await (await fetch("/api/admin/rules")).json();
+      document.getElementById("thDefLow").value = rules.thresholds.default.low;
+      document.getElementById("thDefHigh").value = rules.thresholds.default.high;
+      document.getElementById("thCmpLow").value = rules.thresholds.complaint.low;
+      document.getElementById("thCmpHigh").value = rules.thresholds.complaint.high;
+      ["P1","P2","P3","P4","P5"].forEach(p => document.getElementById("sla" + p).value = rules.sla_hours[p]);
+      document.getElementById("routingFields").innerHTML = Object.entries(rules.routing).map(([k, v]) => `
+        <label class="lbl">${META.categories[k] || k}</label>
+        <input data-route="${k}" value="${v}" />`).join("");
+      document.getElementById("llmEnabled").checked = rules.llm ? rules.llm.enabled : true;
+      document.getElementById("llmModel").value = rules.llm ? rules.llm.model : "qwen2.5:3b";
+      loadLlmMetrics();
     }
 
     async function loadLlmMetrics() {
@@ -422,30 +507,27 @@
         </tr>`).join("") || "<tr><td colspan='8'>Вызовов LLM пока не было</td></tr>";
     }
 
-    async function loadRules() {
-      const rules = await (await fetch("/api/admin/rules")).json();
-      document.getElementById("thDefLow").value = rules.thresholds.default.low;
-      document.getElementById("thDefHigh").value = rules.thresholds.default.high;
-      document.getElementById("thCmpLow").value = rules.thresholds.complaint.low;
-      document.getElementById("thCmpHigh").value = rules.thresholds.complaint.high;
-      ["P1","P2","P3","P4","P5"].forEach(p => document.getElementById("sla" + p).value = rules.sla_hours[p]);
-      document.getElementById("routingFields").innerHTML = Object.entries(rules.routing).map(([k, v]) => `
-        <label class="lbl">${META.categories[k] || k}</label>
-        <input data-route="${k}" value="${v}" />`).join("");
-      document.getElementById("llmEnabled").checked = rules.llm ? rules.llm.enabled : true;
-      document.getElementById("llmModel").value = rules.llm ? rules.llm.model : "qwen2.5:3b";
-      loadLlmMetrics();
-    }
-
     async function saveRules() {
       const routing = {};
       document.querySelectorAll("[data-route]").forEach(el => routing[el.dataset.route] = el.value);
       const body = {
         thresholds: {
-          default: { low: parseFloat(thDefLow.value), high: parseFloat(thDefHigh.value) },
-          complaint: { low: parseFloat(thCmpLow.value), high: parseFloat(thCmpHigh.value) }
+          default: {
+            low: parseFloat(document.getElementById("thDefLow").value),
+            high: parseFloat(document.getElementById("thDefHigh").value)
+          },
+          complaint: {
+            low: parseFloat(document.getElementById("thCmpLow").value),
+            high: parseFloat(document.getElementById("thCmpHigh").value)
+          }
         },
-        sla_hours: { P1: +slaP1.value, P2: +slaP2.value, P3: +slaP3.value, P4: +slaP4.value, P5: +slaP5.value },
+        sla_hours: {
+          P1: +document.getElementById("slaP1").value,
+          P2: +document.getElementById("slaP2").value,
+          P3: +document.getElementById("slaP3").value,
+          P4: +document.getElementById("slaP4").value,
+          P5: +document.getElementById("slaP5").value
+        },
         llm: {
           enabled: document.getElementById("llmEnabled").checked,
           model: document.getElementById("llmModel").value.trim() || "qwen2.5:3b"
@@ -453,13 +535,18 @@
         routing
       };
       const res = await fetch("/api/admin/rules", {
-        method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
+        method: "PUT",
+        headers: authHeaders(),
+        body: JSON.stringify(body)
       });
       const data = await res.json();
-      document.getElementById("rulesMsg").textContent = res.ok ? "Сохранено и сразу применяется!" : data.detail;
+      document.getElementById("rulesMsg").textContent = res.ok
+        ? `Сохранено (${data.updated_by}) и сразу применяется!`
+        : data.detail;
       document.getElementById("rulesMsg").style.color = res.ok ? "#166534" : "#991b1b";
     }
 
+    restoreAuth();
     loadMeta().then(() => loadRequests());
     setInterval(loadRequests, 5000);
   </script>

@@ -15,6 +15,7 @@ from app.core.pii_masker import mask_pii
 from app.core.rules_store import RETURN_REASONS, get_rule
 from app.core.sla_scheduler import compute_sla_points
 from app.db.models import DecisionLog, LlmMetric, Request, VerifiedCorrection, utcnow
+from app.core.crm_client import sync_request_to_crm
 
 CATEGORY_DEFAULT_IMPACT_URGENCY: dict[str, tuple[Level, Level]] = {
     RequestCategory.COMPLAINT.value: (Level.HIGH, Level.MEDIUM),
@@ -392,6 +393,7 @@ def process_new_request(
 
     db.commit()
     db.refresh(req)
+    sync_request_to_crm(req, "request.created")
     return req, confirmation
 
 
@@ -438,6 +440,7 @@ def apply_client_clarification(db: Session, req: Request, extra_text: str) -> Re
 
     db.commit()
     db.refresh(req)
+    sync_request_to_crm(req, "request.clarified")
     return req
 
 
@@ -503,6 +506,7 @@ def confirm_by_operator(
     )
     db.commit()
     db.refresh(req)
+    sync_request_to_crm(req, "request.operator_confirmed")
     return req
 
 
@@ -588,4 +592,5 @@ def return_by_specialist(
     )
     db.commit()
     db.refresh(req)
+    sync_request_to_crm(req, "request.specialist_returned")
     return req
