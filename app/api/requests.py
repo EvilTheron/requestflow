@@ -109,6 +109,8 @@ def list_requests(db: Session = Depends(get_db)):
             "sla_status": r.sla_status,
             "sla_deadline_at": r.sla_deadline_at,
             "reassign_count": r.reassign_count,
+            "llm_status": r.llm_status,
+            "llm_entities": json.loads(r.llm_entities_json or "{}"),
         }
         for r in items
     ]

@@ -41,6 +41,9 @@ class Request(Base):
     clarification_question: Mapped[str | None] = mapped_column(Text, nullable=True)
     possible_duplicates_json: Mapped[str] = mapped_column(Text, default="[]")
 
+    llm_entities_json: Mapped[str] = mapped_column(Text, default="{}")
+    llm_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
     sla_started_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     sla_warn_at: Mapped[datetime] = mapped_column(DateTime)
     sla_deadline_at: Mapped[datetime] = mapped_column(DateTime)
@@ -132,3 +135,20 @@ class RuleConfig(Base):
     value_json: Mapped[str] = mapped_column(Text)
     updated_by: Mapped[str] = mapped_column(String(64), default="system")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+class LlmMetric(Base):
+    """Учёт расхода токенов и времени локальной LLM (Ollama) для 3.2 и 3.3."""
+    __tablename__ = "llm_metrics"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("requests.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    model: Mapped[str] = mapped_column(String(64))
+    task: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(32))  # ok | disabled | blocked_injection | timeout | error
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    note: Mapped[str] = mapped_column(String(255), default="")

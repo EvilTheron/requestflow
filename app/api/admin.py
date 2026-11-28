@@ -6,7 +6,7 @@ from app.core.classifier import classifier
 from app.core.lifecycle import CATEGORY_LABELS
 from app.core.rules_store import RETURN_REASONS, get_all_rules, update_rule
 from app.db.database import get_db
-from app.db.models import ModelTrainingRun, VerifiedCorrection
+from app.db.models import LlmMetric, ModelTrainingRun, VerifiedCorrection
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -16,7 +16,7 @@ class RulesUpdatePayload(BaseModel):
     routing: dict[str, str] | None = None
     sla_hours: dict[str, int] | None = None
     actor_id: str = Field(default="admin_1")
-
+    llm: dict | None = None
 
 @router.get("/meta")
 def get_meta():
@@ -51,6 +51,9 @@ def save_rules(payload: RulesUpdatePayload, db: Session = Depends(get_db)):
 
     if payload.sla_hours is not None:
         update_rule(db, "sla_hours", payload.sla_hours, payload.actor_id)
+
+    if payload.llm is not None:
+        update_rule(db, "llm", payload.llm, payload.actor_id)
 
     return {"status": "updated", "rules": get_all_rules(db)}
 
@@ -135,3 +138,36 @@ def list_training_runs(db: Session = Depends(get_db)):
         }
         for r in rows
     ]
+
+@router.get("/llm-metrics")
+def get_llm_metrics(db: Session = Depends(get_db)):
+    """Сводка по расходу токенов и времени локальной LLM (данные для 3.2 и 3.3)."""
+    rows = db.query(LlmMetric).order_by(LlmMetric.id.desc()).all()
+    ok_rows = [r for r in rows if r.status == "ok"]
+    ok_count = len(ok_rows)
+
+    summary = {
+        "total_calls": len(rows),
+        "ok_calls": ok_count,
+        "fallback_calls": sum(1 for r in rows if r.status in ("disabled", "timeout", "error")),
+        "blocked_injections": sum(1 for r in rows if r.status == "blocked_injection"),
+        "avg_prompt_tokens": round(sum(r.prompt_tokens for r in ok_rows) / ok_count, 1) if ok_count else 0.0,
+        "avg_completion_tokens": round(sum(r.completion_tokens for r in ok_rows) / ok_count, 1) if ok_count else 0.0,
+        "avg_total_tokens": round(sum(r.total_tokens for r in ok_rows) / ok_count, 1) if ok_count else 0.0,
+        "avg_duration_ms": round(sum(r.duration_ms for r in ok_rows) / ok_count, 1) if ok_count else 0.0,
+    }
+    recent = [
+        {
+            "id": r.id,
+            "request_id": r.request_id,
+            "model": r.model,
+            "status": r.status,
+            "prompt_tokens": r.prompt_tokens,
+            "completion_tokens": r.completion_tokens,
+            "total_tokens": r.total_tokens,
+            "duration_ms": r.duration_ms,
+            "note": r.note,
+        }
+        for r in rows[:20]
+    ]
+    return {"summary": summary, "recent": recent}

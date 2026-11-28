@@ -32,6 +32,10 @@ DEFAULT_RULES: dict[str, dict] = {
         "P4": 72,
         "P5": 120,
     },
+    "llm": {
+        "enabled": True,
+        "model": "qwen2.5:3b",
+    },
 }
 
 

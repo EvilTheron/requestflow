@@ -2,7 +2,7 @@ import json
 from sqlalchemy.orm import Session
 
 from app.core.classifier import ClassificationResult, classifier
-from app.core.completeness import check_completeness, find_possible_duplicates
+from app.core.completeness import FIELD_QUESTIONS, check_completeness, find_possible_duplicates
 from app.core.lifecycle import (
     CATEGORY_LABELS,
     Level,
@@ -10,10 +10,11 @@ from app.core.lifecycle import (
     RequestStatus,
     calculate_priority,
 )
+from app.core.llm_client import detect_prompt_injection, llm_client
 from app.core.pii_masker import mask_pii
 from app.core.rules_store import RETURN_REASONS, get_rule
 from app.core.sla_scheduler import compute_sla_points
-from app.db.models import DecisionLog, Request, VerifiedCorrection, utcnow
+from app.db.models import DecisionLog, LlmMetric, Request, VerifiedCorrection, utcnow
 
 CATEGORY_DEFAULT_IMPACT_URGENCY: dict[str, tuple[Level, Level]] = {
     RequestCategory.COMPLAINT.value: (Level.HIGH, Level.MEDIUM),
@@ -98,11 +99,12 @@ def process_new_request(
     demo_sla_seconds: int | None = None,
     simulate_ml_failure: bool = False,
 ) -> tuple[Request, str]:
-    """Полный входной конвейер RequestFlow с динамическими правилами из БД."""
+    """Полный входной конвейер RequestFlow: Т1 -> ПД -> Дубли -> Т4 -> LLM/Т3 -> Т2 -> Т6 -> Т8."""
     now = utcnow()
     thresholds = get_rule(db, "thresholds")
     routing_table = get_rule(db, "routing")
     sla_hours_map = get_rule(db, "sla_hours")
+    llm_cfg = get_rule(db, "llm")
 
     combined_raw = f"{subject}. {raw_text}"
     mask_res = mask_pii(combined_raw)
@@ -222,11 +224,84 @@ def process_new_request(
             },
         )
 
+    # Развилка Т4 -> Т3 + отключаемый модуль локальной LLM (резервный уровень 1) -> назначение
     if route_mode in ("auto", "fallback_rules") and predicted_category:
         req.category = predicted_category
         comp = check_completeness(predicted_category, mask_res.masked_text)
         req.missing_fields_json = json.dumps(comp.missing_fields, ensure_ascii=False)
         req.clarification_question = comp.clarification_question
+
+        missing_hints = [FIELD_QUESTIONS[f] for f in comp.missing_fields]
+        cat_label = CATEGORY_LABELS.get(RequestCategory(predicted_category), predicted_category)
+        llm_res = llm_client.generate_clarification_and_entities(
+            masked_text=mask_res.masked_text,
+            category_label=cat_label,
+            missing_field_hints=missing_hints,
+            enabled_override=bool(llm_cfg.get("enabled", True)),
+            model_override=str(llm_cfg.get("model", "qwen2.5:3b")),
+        )
+        req.llm_status = llm_res.status
+
+        db.add(
+            LlmMetric(
+                request_id=req.id,
+                model=llm_res.model,
+                task=llm_res.task,
+                status=llm_res.status,
+                prompt_tokens=llm_res.prompt_tokens,
+                completion_tokens=llm_res.completion_tokens,
+                total_tokens=llm_res.total_tokens,
+                duration_ms=llm_res.duration_ms,
+                note=llm_res.error_detail or "ok",
+            )
+        )
+
+        if llm_res.status == "ok":
+            req.llm_entities_json = json.dumps(llm_res.extracted_entities or {}, ensure_ascii=False)
+            if not comp.is_complete and llm_res.clarification_question:
+                req.clarification_question = llm_res.clarification_question
+            _log_decision(
+                db,
+                req.id,
+                "service",
+                "requestflow-llm",
+                "llm_enriched",
+                f"llm:{llm_res.model}",
+                {
+                    "entities": llm_res.extracted_entities,
+                    "used_llm_clarification": not comp.is_complete and bool(llm_res.clarification_question),
+                    "prompt_tokens": llm_res.prompt_tokens,
+                    "completion_tokens": llm_res.completion_tokens,
+                    "total_tokens": llm_res.total_tokens,
+                    "duration_ms": llm_res.duration_ms,
+                },
+            )
+        elif llm_res.status == "blocked_injection":
+            _log_decision(
+                db,
+                req.id,
+                "service",
+                "requestflow-security",
+                "llm_injection_blocked",
+                "security:prompt_injection_guard",
+                {
+                    "detail": llm_res.error_detail,
+                    "fallback": "templates_and_ml_only",
+                },
+            )
+        else:
+            _log_decision(
+                db,
+                req.id,
+                "service",
+                "requestflow-fallback",
+                "llm_fallback_to_templates",
+                f"fallback:llm_{llm_res.status}",
+                {
+                    "detail": llm_res.error_detail,
+                    "duration_ms": llm_res.duration_ms,
+                },
+            )
 
         if not comp.is_complete:
             req.status = RequestStatus.WAITING_CLARIFICATION.value
@@ -236,11 +311,11 @@ def process_new_request(
                 "service",
                 "requestflow-completeness",
                 "clarification_requested",
-                "rule:completeness_T3",
+                "rule:completeness_T3" + ("+llm" if llm_res.status == "ok" else "+template"),
                 {
                     "category": predicted_category,
                     "missing_fields": comp.missing_fields,
-                    "question": comp.clarification_question,
+                    "question": req.clarification_question,
                     "sla_reset": False,
                 },
             )
@@ -258,6 +333,28 @@ def process_new_request(
                 confidence=confidence,
             )
     else:
+        suspicious = detect_prompt_injection(mask_res.masked_text)
+        if suspicious:
+            req.llm_status = "blocked_injection"
+            db.add(
+                LlmMetric(
+                    request_id=req.id,
+                    model=str(llm_cfg.get("model", "qwen2.5:3b")),
+                    task="security_check",
+                    status="blocked_injection",
+                    note=f"Обнаружена попытка prompt injection: «{suspicious}»",
+                )
+            )
+            _log_decision(
+                db,
+                req.id,
+                "service",
+                "requestflow-security",
+                "llm_injection_blocked",
+                "security:prompt_injection_guard",
+                {"detail": f"Обнаружена попытка prompt injection: «{suspicious}»"},
+            )
+
         req.status = RequestStatus.OPERATOR_REVIEW.value
         req.assignee_group = "Контакт-центр (ручная проверка)"
         _log_decision(
@@ -418,10 +515,7 @@ def return_by_specialist(
     actor_id: str,
     comment: str = "",
 ) -> Request:
-    """
-    Т5: структурированный возврат обращения специалистом с обязательной причиной из справочника.
-    SLA-таймер не сбрасывается; исправление категории попадает в выборку проверенных исправлений.
-    """
+    """Т5: структурированный возврат обращения специалистом с обязательной причиной из справочника."""
     if req.status not in (RequestStatus.ASSIGNED.value, RequestStatus.IN_PROGRESS.value):
         raise ValueError("Вернуть обращение можно только из статуса «Назначено» или «В работе»")
     if reason_code not in RETURN_REASONS:

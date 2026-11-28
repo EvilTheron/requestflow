@@ -130,6 +130,7 @@
   </div>
 
   <!-- ВКЛАДКА 3: ПРАВИЛА БЕЗ КОДА -->
+  <!-- ВКЛАДКА 3: ПРАВИЛА БЕЗ КОДА -->
   <div id="tabRules" class="panel">
     <div class="card">
       <h3>Пороги уверенности (Т4), SLA (Т6) и маршрутизация — изменение без правки кода</h3>
@@ -158,8 +159,30 @@
           <div id="routingFields"></div>
         </div>
       </div>
+
+      <div style="border-top:1px solid #e5e7eb;margin:12px 0;padding-top:12px;">
+        <h4>Отключаемый модуль локальной LLM (Ollama — резервный уровень 1)</h4>
+        <label class="chk"><input type="checkbox" id="llmEnabled" /> Включить локальную LLM (если снять — мгновенный откат на scikit-learn + шаблоны)</label>
+        <label class="lbl">Модель Ollama</label>
+        <input id="llmModel" style="max-width:260px;" />
+      </div>
+
       <button style="width:auto;padding:10px 24px;" onclick="saveRules()">Сохранить правила в БД</button>
       <span id="rulesMsg" style="margin-left:12px;font-weight:600;"></span>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3>Метрики локальной LLM и счётчик токенов (для 3.2 и 3.3)</h3>
+        <button class="sec" onclick="loadLlmMetrics()">Обновить замеры</button>
+      </div>
+      <p id="llmSummary" style="font-size:13px;"></p>
+      <table>
+        <thead>
+          <tr><th>#</th><th>Обращение</th><th>Модель</th><th>Статус</th><th>Вход. ток.</th><th>Вых. ток.</th><th>Всего ток.</th><th>Время (мс)</th></tr>
+        </thead>
+        <tbody id="llmTable"></tbody>
+      </table>
     </div>
   </div>
 
@@ -383,6 +406,22 @@
       loadLearning();
     }
 
+    async function loadLlmMetrics() {
+      const data = await (await fetch("/api/admin/llm-metrics")).json();
+      const s = data.summary;
+      document.getElementById("llmSummary").innerHTML =
+        `Всего вызовов: <b>${s.total_calls}</b> | Успешно (LLM): <b>${s.ok_calls}</b> | ` +
+        `Резерв (шаблоны): <b>${s.fallback_calls}</b> | Блок инъекций: <b>${s.blocked_injections}</b> | ` +
+        `Средний расход: <b>${s.avg_prompt_tokens} вх. + ${s.avg_completion_tokens} вых. = ${s.avg_total_tokens} токенов</b> | ` +
+        `Среднее время: <b>${s.avg_duration_ms} мс</b>`;
+      document.getElementById("llmTable").innerHTML = data.recent.map(m => `
+        <tr>
+          <td>${m.id}</td><td>#${m.request_id}</td><td>${m.model}</td>
+          <td><span class="badge ${m.status === 'ok' ? 'ok' : m.status === 'blocked_injection' ? 'breached' : 'warning'}">${m.status}</span></td>
+          <td>${m.prompt_tokens}</td><td>${m.completion_tokens}</td><td><b>${m.total_tokens}</b></td><td>${m.duration_ms}</td>
+        </tr>`).join("") || "<tr><td colspan='8'>Вызовов LLM пока не было</td></tr>";
+    }
+
     async function loadRules() {
       const rules = await (await fetch("/api/admin/rules")).json();
       document.getElementById("thDefLow").value = rules.thresholds.default.low;
@@ -393,6 +432,9 @@
       document.getElementById("routingFields").innerHTML = Object.entries(rules.routing).map(([k, v]) => `
         <label class="lbl">${META.categories[k] || k}</label>
         <input data-route="${k}" value="${v}" />`).join("");
+      document.getElementById("llmEnabled").checked = rules.llm ? rules.llm.enabled : true;
+      document.getElementById("llmModel").value = rules.llm ? rules.llm.model : "qwen2.5:3b";
+      loadLlmMetrics();
     }
 
     async function saveRules() {
@@ -404,6 +446,10 @@
           complaint: { low: parseFloat(thCmpLow.value), high: parseFloat(thCmpHigh.value) }
         },
         sla_hours: { P1: +slaP1.value, P2: +slaP2.value, P3: +slaP3.value, P4: +slaP4.value, P5: +slaP5.value },
+        llm: {
+          enabled: document.getElementById("llmEnabled").checked,
+          model: document.getElementById("llmModel").value.trim() || "qwen2.5:3b"
+        },
         routing
       };
       const res = await fetch("/api/admin/rules", {
