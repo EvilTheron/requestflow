@@ -2,221 +2,595 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <title>RequestFlow — Прототип электронного сотрудника</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RequestFlow — Электронный сотрудник обработки обращений</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 1240px; margin: 20px auto; padding: 0 16px; color: #1f2937; background: #f9fafb; }
-    .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-    .tab { padding: 10px 16px; border: 1px solid #d1d5db; background: #fff; border-radius: 6px; cursor: pointer; font-weight: 600; color: #374151; width: auto; margin: 0; }
-    .tab.active { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #1e40af;
+      --primary-hover: #1e3a8a;
+      --primary-soft: #eff6ff;
+      --ok-bg: #dcfce7; --ok-tx: #166534;
+      --warn-bg: #fef3c7; --warn-tx: #92400e;
+      --err-bg: #fee2e2; --err-tx: #991b1b;
+      --info-bg: #ede9fe; --info-tx: #5b21b6;
+      --radius: 10px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      margin: 0;
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.45;
+    }
+
+    /* Шапка */
+    .topbar {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: #fff;
+      padding: 16px 24px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+    }
+    .topbar-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-logo {
+      width: 38px; height: 38px; border-radius: 9px;
+      background: rgba(255,255,255,0.16);
+      border: 1px solid rgba(255,255,255,0.25);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 16px; letter-spacing: 0.5px;
+    }
+    .brand h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.2px; }
+    .brand p { margin: 2px 0 0; font-size: 12px; color: #cbd5e1; }
+    .model-pill {
+      background: rgba(255,255,255,0.14);
+      border: 1px solid rgba(255,255,255,0.25);
+      color: #f8fafc;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .container { max-width: 1280px; margin: 18px auto 36px; padding: 0 20px; }
+
+    /* Панель ролей RBAC */
+    .auth-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 16px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .auth-info { font-size: 13px; display: flex; align-items: center; gap: 8px; }
+    .auth-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    /* KPI-дашборд */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+      border-top: 3px solid var(--primary);
+    }
+    .kpi-card.green { border-top-color: #16a34a; }
+    .kpi-card.amber { border-top-color: #d97706; }
+    .kpi-card.violet { border-top-color: #7c3aed; }
+    .kpi-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .kpi-val { font-size: 24px; font-weight: 700; margin: 4px 0 2px; color: var(--text); }
+    .kpi-sub { font-size: 11px; color: var(--muted); }
+
+    /* Навигация */
+    .tabs {
+      display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .tab {
+      padding: 9px 18px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 13px;
+      color: #334155;
+      width: auto; margin: 0;
+      transition: all 0.15s ease;
+    }
+    .tab:hover { background: var(--primary-soft); border-color: #bfdbfe; }
+    .tab.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+      box-shadow: 0 2px 6px rgba(30, 64, 175, 0.25);
+    }
     .panel { display: none; }
     .panel.active { display: block; }
+
+    /* Карточки и сетки */
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
     .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-    .card { border: 1px solid #d1d5db; border-radius: 8px; padding: 16px; margin-bottom: 18px; background: #fff; }
-    input, textarea, select, button { width: 100%; padding: 8px; margin: 4px 0 10px; box-sizing: border-box; }
-    button { background: #1d4ed8; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; }
-    button.sec { background: #4b5563; width: auto; padding: 5px 10px; margin: 2px; font-size: 12px; }
-    button.warn { background: #b45309; }
+    .grid5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow);
+    }
+    .card-head {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 12px; margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .card h3 { margin: 0; font-size: 16px; font-weight: 700; color: #0f172a; }
+    .card h4 { margin: 12px 0 8px; font-size: 13px; font-weight: 700; color: #334155; text-transform: uppercase; letter-spacing: 0.4px; }
+
+    /* Формы и кнопки */
+    input, textarea, select {
+      width: 100%;
+      padding: 9px 11px;
+      margin: 4px 0 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      font-size: 13px;
+      font-family: inherit;
+      background: #fff;
+      color: var(--text);
+    }
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(30, 64, 175, 0.12);
+    }
+    button {
+      width: 100%;
+      padding: 9px 14px;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 7px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 13px;
+      font-family: inherit;
+      transition: background 0.15s ease;
+    }
+    button:hover { background: var(--primary-hover); }
+    button.sec { background: #475569; width: auto; padding: 6px 11px; margin: 2px; font-size: 12px; }
+    button.sec:hover { background: #334155; }
+    button.ghost { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; width: auto; padding: 6px 11px; margin: 2px; font-size: 12px; }
+    button.ghost:hover { background: #e2e8f0; }
+    button.warn { background: #d97706; }
+    button.warn:hover { background: #b45309; }
     button.okbtn { background: #15803d; }
-    button.danger { background: #b91c1c; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { border-bottom: 1px solid #e5e7eb; padding: 8px; text-align: left; vertical-align: top; }
-    .badge { padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; display: inline-block; background: #e5e7eb; margin-right: 4px; }
-    .ok { background: #dcfce7; color: #166534; }
-    .warning { background: #fef9c3; color: #854d0e; }
-    .breached { background: #fee2e2; color: #991b1b; }
-    .dup { background: #ede9fe; color: #5b21b6; margin-top: 4px; }
-    .chk { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 8px; }
+    button.okbtn:hover { background: #166534; }
+    button.danger { background: #dc2626; }
+    button.danger:hover { background: #b91c1c; }
+
+    .chk { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #334155; margin-bottom: 8px; cursor: pointer; }
     .chk input { width: auto; margin: 0; }
-    pre { background: #f3f4f6; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
-    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); align-items: center; justify-content: center; z-index: 10; }
+    label.lbl { font-size: 12px; font-weight: 600; color: var(--muted); display: block; margin-top: 2px; }
+
+    /* Таблицы */
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      background: #f8fafc;
+      color: #475569;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      padding: 10px 10px;
+      border-bottom: 2px solid var(--border);
+      text-align: left;
+    }
+    td {
+      border-bottom: 1px solid #f1f5f9;
+      padding: 10px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+    tbody tr:hover { background: #f8fafc; }
+
+    /* Бейджи */
+    .badge {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      display: inline-block;
+      background: #e2e8f0;
+      color: #334155;
+      margin: 2px 4px 2px 0;
+      white-space: nowrap;
+    }
+    .ok { background: var(--ok-bg); color: var(--ok-tx); }
+    .warning { background: var(--warn-bg); color: var(--warn-tx); }
+    .breached { background: var(--err-bg); color: var(--err-tx); }
+    .dup { background: var(--info-bg); color: var(--info-tx); }
+    .blue { background: #dbeafe; color: #1e40af; }
+
+    /* Уведомления и пояснения */
+    .notice {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      color: #166534;
+    }
+    .notice.err { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+    .clar-box {
+      margin-top: 5px;
+      padding: 5px 8px;
+      background: #fffbeb;
+      border-left: 3px solid #d97706;
+      border-radius: 4px;
+      font-size: 11.5px;
+      color: #92400e;
+    }
+    .subtext { font-size: 12px; color: var(--muted); }
+
+    /* Журнал Т8 */
+    .log-meta { font-size: 12px; color: #334155; margin-top: 2px; }
+    .log-kv { display: inline-block; background: #f1f5f9; padding: 2px 7px; border-radius: 5px; margin: 2px 4px 2px 0; font-size: 11.5px; }
+    pre { background: #0f172a; color: #e2e8f0; padding: 14px; border-radius: 8px; overflow-x: auto; font-size: 12px; margin-top: 10px; }
+
+    /* Модальные окна */
+    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.52); align-items: center; justify-content: center; z-index: 20; backdrop-filter: blur(2px); }
     .modal-bg.open { display: flex; }
-    .modal { background: #fff; padding: 20px; border-radius: 10px; width: 460px; max-width: 92%; }
-    label.lbl { font-size: 12px; font-weight: 600; color: #4b5563; }
+    .modal { background: #fff; padding: 22px; border-radius: 12px; width: 470px; max-width: 92%; box-shadow: 0 20px 35px rgba(15,23,42,0.2); }
+    .modal h3 { margin: 0 0 8px; font-size: 17px; }
+
+    @media (max-width: 960px) {
+      .kpi-grid, .grid { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-    <h2 style="margin:6px 0;">RequestFlow — Электронный сотрудник (Т1–Т8, LLM, RBAC, CRM)</h2>
-    <span id="modelBadge" class="badge ok">Модель: загрузка...</span>
-  </div>
-
-  <!-- ПАНЕЛЬ РОЛЕЙ RBAC / JWT -->
-  <div class="card" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-    <div style="font-size:13px;">
-      <b>Роль (RBAC / JWT):</b> <span id="authBadge" class="badge warning">Не авторизован (гость / клиент)</span>
-    </div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;">
-      <button class="sec" onclick="quickLogin('operator', 'operator123')">Войти: Оператор</button>
-      <button class="sec" onclick="quickLogin('specialist', 'specialist123')">Войти: Специалист</button>
-      <button class="sec okbtn" onclick="quickLogin('admin', 'admin123')">Войти: Админ</button>
-      <button class="sec danger" onclick="logout()">Выйти</button>
-    </div>
-  </div>
-
-  <div class="tabs">
-    <button class="tab active" onclick="openTab('tabMain', this)">1. Приём и реестр (Т1–Т8)</button>
-    <button class="tab" onclick="openTab('tabLearn', this)">2. Самообучение и возвраты (Т5)</button>
-    <button class="tab" onclick="openTab('tabRules', this)">3. Правила, LLM и токены</button>
-  </div>
-
-  <!-- ВКЛАДКА 1: ОСНОВНОЙ ПОТОК -->
-  <div id="tabMain" class="panel active">
-    <div class="grid">
-      <div class="card">
-        <h3>Новое обращение (свободный текст клиента)</h3>
-        <form id="reqForm">
-          <select name="channel">
-            <option value="web">Канал: Веб-форма на сайте</option>
-            <option value="email">Канал: Электронная почта</option>
-            <option value="telegram">Канал: Мессенджер (Telegram)</option>
-            <option value="mobile_app">Канал: Мобильное приложение</option>
-          </select>
-          <input name="client_name" placeholder="Имя клиента" required />
-          <select name="client_type">
-            <option value="individual">Физическое лицо</option>
-            <option value="legal">Юридическое лицо (повышает влияние)</option>
-          </select>
-          <input name="client_contact" placeholder="Email или телефон" required />
-          <input name="subject" placeholder="Тема обращения" required />
-          <textarea name="raw_text" rows="3" placeholder="Текст обращения" required></textarea>
-          <label class="chk"><input type="checkbox" id="demoSla" /> Демо-режим SLA (20 сек)</label>
-          <label class="chk"><input type="checkbox" id="simFail" /> Симулировать сбой ML (резервный режим)</label>
-          <button type="submit">Отправить в RequestFlow</button>
-        </form>
-        <div id="confirmBox"></div>
-      </div>
-
-      <div class="card">
-        <h3>Проверка статуса без оператора (Т7)</h3>
-        <input id="statusNum" placeholder="Например: RF-2026-0001" />
-        <button type="button" onclick="checkStatus()">Узнать статус</button>
-        <div id="statusBox"></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <h3>Реестр обращений</h3>
-        <button class="sec" onclick="loadRequests()">Обновить</button>
-      </div>
-      <table>
-        <thead>
-          <tr><th>Номер</th><th>Тема / Клиент</th><th>Категория / Уверенность</th><th>Статус / Группа</th><th>SLA</th><th>Действия</th></tr>
-        </thead>
-        <tbody id="reqTable"></tbody>
-      </table>
-    </div>
-
-    <div class="card" id="logCard" style="display:none;">
-      <h3>Неизменяемый журнал решений Т8 — <span id="logTitle"></span></h3>
-      <pre id="logContent"></pre>
-    </div>
-  </div>
-
-  <!-- ВКЛАДКА 2: САМООБУЧЕНИЕ Т5 -->
-  <div id="tabLearn" class="panel">
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo">RF</div>
         <div>
-          <h3 style="margin:0;">Дообучение классификатора на исправлениях человека (Т5)</h3>
-          <small>Требуется роль <b>admin</b>. Оценка идёт на независимой контрольной выборке (40 обращений). При падении F1 > 0.01 срабатывает автооткат.</small>
+          <h1>RequestFlow — электронный сотрудник обработки обращений</h1>
+          <p>Локальный контур • Полный жизненный цикл (Т1–Т8) • Самообучение • Аудит решений</p>
         </div>
-        <button style="width:auto;padding:10px 18px;" onclick="triggerRetrain()">Дообучить модель</button>
       </div>
-      <div id="retrainResult" style="margin-top:12px;"></div>
+      <div id="modelBadge" class="model-pill">Модель: загрузка...</div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ПАНЕЛЬ РОЛЕЙ RBAC / JWT -->
+    <div class="auth-bar">
+      <div class="auth-info">
+        <b>Текущая роль (RBAC / JWT):</b>
+        <span id="authBadge" class="badge warning">Не авторизован (клиент / просмотр)</span>
+      </div>
+      <div class="auth-actions">
+        <button class="ghost" onclick="quickLogin('operator', 'operator123')">Войти: Оператор КЦ</button>
+        <button class="ghost" onclick="quickLogin('specialist', 'specialist123')">Войти: Специалист</button>
+        <button class="sec okbtn" onclick="quickLogin('admin', 'admin123')">Войти: Администратор</button>
+        <button class="sec danger" onclick="logout()">Выйти</button>
+      </div>
     </div>
 
-    <div class="card">
-      <h3>История версий и валидации «ДО → ПОСЛЕ»</h3>
-      <table>
-        <thead>
-          <tr><th>Версия</th><th>База + испр.</th><th>Acc ДО → ПОСЛЕ</th><th>F1 ДО → ПОСЛЕ</th><th>Статус</th><th>Комментарий</th></tr>
-        </thead>
-        <tbody id="runsTable"></tbody>
-      </table>
+    <!-- KPI-ДАШБОРД -->
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Обращений в реестре</div>
+        <div class="kpi-val" id="kpiTotal">0</div>
+        <div class="kpi-sub" id="kpiSlaSub">В срок: 0 • Просрочено: 0</div>
+      </div>
+      <div class="kpi-card green">
+        <div class="kpi-label">Автомаршрутизация (Т4)</div>
+        <div class="kpi-val" id="kpiAutoShare">0 %</div>
+        <div class="kpi-sub" id="kpiAutoSub">Автоматически: 0 • Через оператора: 0</div>
+      </div>
+      <div class="kpi-card amber">
+        <div class="kpi-label">База дообучения (Т5)</div>
+        <div class="kpi-val" id="kpiCorrCount">0</div>
+        <div class="kpi-sub" id="kpiRetSub">Возвратов специалистами: 0</div>
+      </div>
+      <div class="kpi-card violet">
+        <div class="kpi-label">Расход локальной LLM</div>
+        <div class="kpi-val" id="kpiTokens">—</div>
+        <div class="kpi-sub" id="kpiLlmSub">Токенов на 1 обращение (Ollama)</div>
+      </div>
     </div>
 
-    <div class="card">
-      <h3>Выборка проверенных исправлений (только решения человека)</h3>
-      <table>
-        <thead>
-          <tr><th>#</th><th>Источник</th><th>Сотрудник</th><th>Причина возврата</th><th>Было → Стало</th><th>Тема</th></tr>
-        </thead>
-        <tbody id="corrTable"></tbody>
-      </table>
+    <!-- ВКЛАДКИ -->
+    <div class="tabs">
+      <button class="tab active" onclick="openTab('tabMain', this)">1. Приём, реестр и журнал Т8</button>
+      <button class="tab" onclick="openTab('tabLearn', this)">2. Самообучение и возвраты (Т5)</button>
+      <button class="tab" onclick="openTab('tabRules', this)">3. Правила без кода, LLM и токены</button>
     </div>
-  </div>
 
-  <!-- ВКЛАДКА 3: ПРАВИЛА БЕЗ КОДА И ТОКЕНЫ LLM -->
-  <div id="tabRules" class="panel">
-    <div class="card">
-      <h3>Пороги уверенности (Т4), SLA (Т6), маршрутизация и LLM (роль admin)</h3>
+    <!-- ВКЛАДКА 1: ОСНОВНОЙ ПОТОК -->
+    <div id="tabMain" class="panel active">
       <div class="grid">
-        <div>
-          <h4>Двухпороговая схема уверенности</h4>
-          <label class="lbl">Обычные обращения — нижний порог (low)</label>
-          <input id="thDefLow" type="number" step="0.05" min="0.1" max="0.95" />
-          <label class="lbl">Обычные обращения — верхний порог (high)</label>
-          <input id="thDefHigh" type="number" step="0.05" min="0.1" max="1.0" />
-          <label class="lbl">Жалобы (строже) — нижний порог (low)</label>
-          <input id="thCmpLow" type="number" step="0.05" min="0.1" max="0.95" />
-          <label class="lbl">Жалобы (строже) — верхний порог (high)</label>
-          <input id="thCmpHigh" type="number" step="0.05" min="0.1" max="1.0" />
-        </div>
-        <div>
-          <h4>Нормативы SLA (в часах по приоритетам)</h4>
-          <div class="grid3">
-            <div><label class="lbl">P1</label><input id="slaP1" type="number" min="1" /></div>
-            <div><label class="lbl">P2</label><input id="slaP2" type="number" min="1" /></div>
-            <div><label class="lbl">P3</label><input id="slaP3" type="number" min="1" /></div>
-            <div><label class="lbl">P4</label><input id="slaP4" type="number" min="1" /></div>
-            <div><label class="lbl">P5</label><input id="slaP5" type="number" min="1" /></div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Новое письменное обращение клиента (Т1–Т4)</h3>
           </div>
-          <h4>Профильные группы маршрутизации</h4>
-          <div id="routingFields"></div>
+          <form id="reqForm">
+            <label class="lbl">Канал поступления</label>
+            <select name="channel">
+              <option value="web">Веб-форма на сайте</option>
+              <option value="email">Электронная почта</option>
+              <option value="telegram">Мессенджер (Telegram)</option>
+              <option value="mobile_app">Мобильное приложение</option>
+            </select>
+            <div class="grid" style="gap:10px;">
+              <div>
+                <label class="lbl">Клиент</label>
+                <input name="client_name" placeholder="ФИО или организация" required />
+              </div>
+              <div>
+                <label class="lbl">Статус клиента</label>
+                <select name="client_type">
+                  <option value="individual">Физическое лицо</option>
+                  <option value="legal">Юридическое лицо (+влияние)</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid" style="gap:10px;">
+              <div>
+                <label class="lbl">Контакт для ответа</label>
+                <input name="client_contact" placeholder="Email или телефон" required />
+              </div>
+              <div>
+                <label class="lbl">Тема обращения</label>
+                <input name="subject" placeholder="Краткая тема" required />
+              </div>
+            </div>
+            <label class="lbl">Текст обращения</label>
+            <textarea name="raw_text" rows="3" placeholder="Опишите ситуацию в свободной форме..." required></textarea>
+            <label class="chk"><input type="checkbox" id="demoSla" /> Демо-режим контроля сроков SLA (20 секунд)</label>
+            <label class="chk"><input type="checkbox" id="simFail" /> Симулировать недоступность ML-классификатора (резервный режим)</label>
+            <button type="submit">Зарегистрировать и обработать</button>
+          </form>
+          <div id="confirmBox"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Проверка статуса обращения без оператора (Т7)</h3>
+          </div>
+          <label class="lbl">Регистрационный номер обращения</label>
+          <input id="statusNum" placeholder="Например: RF-2026-0001" />
+          <button type="button" onclick="checkStatus()">Получить автоответ о статусе</button>
+          <div id="statusBox"></div>
+          <div style="margin-top:16px;padding:12px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;font-size:12px;color:#475569;">
+            <b>Справка по контуру обработки:</b> все персональные данные маскируются до анализа, сквозной срок SLA не сбрасывается при уточнениях (Т3) и возвратах (Т5), а каждое решение электронного сотрудника и человека фиксируется в неизменяемом журнале Т8.
+          </div>
         </div>
       </div>
 
-      <div style="border-top:1px solid #e5e7eb;margin:12px 0;padding-top:12px;">
-        <h4>Отключаемый модуль локальной LLM (Ollama — резервный уровень 1)</h4>
-        <label class="chk"><input type="checkbox" id="llmEnabled" /> Включить локальную LLM (если снять — мгновенный откат на scikit-learn + шаблоны)</label>
-        <label class="lbl">Модель Ollama</label>
-        <input id="llmModel" style="max-width:260px;" />
+      <div class="card">
+        <div class="card-head">
+          <h3>Реестр письменных обращений</h3>
+          <button class="ghost" onclick="loadAll()">Обновить реестр</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Номер и приоритет</th>
+              <th>Обращение / Канал</th>
+              <th>Классификация (Т4) и LLM</th>
+              <th>Статус и группа</th>
+              <th>Контроль SLA</th>
+              <th>Действия</th>
+            </tr>
+          </thead>
+          <tbody id="reqTable"></tbody>
+        </table>
       </div>
 
-      <button style="width:auto;padding:10px 24px;" onclick="saveRules()">Сохранить правила в БД</button>
-      <span id="rulesMsg" style="margin-left:12px;font-weight:600;"></span>
+      <div class="card" id="logCard" style="display:none;">
+        <div class="card-head">
+          <div>
+            <h3>Неизменяемый журнал решений (Т8) — <span id="logTitle"></span></h3>
+            <div class="subtext">Режим только дополнения (append-only): изменение и удаление записей заблокированы на уровне БД</div>
+          </div>
+          <button class="ghost" onclick="toggleRawJson()">Показать / скрыть исходный JSON</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width:125px;">Время (UTC)</th>
+              <th style="width:200px;">Этап обработки</th>
+              <th style="width:165px;">Исполнитель</th>
+              <th>Основание и ключевые признаки</th>
+              <th style="width:105px;">Уверенность</th>
+            </tr>
+          </thead>
+          <tbody id="logTableBody"></tbody>
+        </table>
+        <pre id="logContent" style="display:none;"></pre>
+      </div>
     </div>
 
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <h3>Метрики локальной LLM и счётчик токенов (для 3.2 и 3.3)</h3>
-        <button class="sec" onclick="loadLlmMetrics()">Обновить замеры</button>
+    <!-- ВКЛАДКА 2: САМООБУЧЕНИЕ Т5 -->
+    <div id="tabLearn" class="panel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>Дообучение классификатора на проверенных исправлениях (Т5)</h3>
+            <div class="subtext">Требуется роль <b>Администратор</b>. Валидация «ДО → ПОСЛЕ» идёт на независимой контрольной выборке (40 обращений). При снижении F1 более чем на 0,01 срабатывает автооткат.</div>
+          </div>
+          <button style="width:auto;padding:10px 20px;" onclick="triggerRetrain()">Запустить дообучение модели</button>
+        </div>
+        <div id="retrainResult"></div>
       </div>
-      <p id="llmSummary" style="font-size:13px;"></p>
-      <table>
-        <thead>
-          <tr><th>#</th><th>Обращение</th><th>Модель</th><th>Статус</th><th>Вход. ток.</th><th>Вых. ток.</th><th>Всего ток.</th><th>Время (мс)</th></tr>
-        </thead>
-        <tbody id="llmTable"></tbody>
-      </table>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>История версий модели и валидации качества «ДО → ПОСЛЕ»</h3>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Версия модели</th>
+              <th>Объём выборки</th>
+              <th>Accuracy (ДО → ПОСЛЕ)</th>
+              <th>F1-macro (ДО → ПОСЛЕ)</th>
+              <th>Решение</th>
+              <th>Пояснение</th>
+            </tr>
+          </thead>
+          <tbody id="runsTable"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Выборка проверенных исправлений (только решения сотрудников)</h3>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Источник правки</th>
+              <th>Сотрудник</th>
+              <th>Причина возврата</th>
+              <th>Исправление категории</th>
+              <th>Тема обращения</th>
+            </tr>
+          </thead>
+          <tbody id="corrTable"></tbody>
+        </table>
+      </div>
     </div>
-  </div>
+
+    <!-- ВКЛАДКА 3: ПРАВИЛА БЕЗ КОДА И ТОКЕНЫ LLM -->
+    <div id="tabRules" class="panel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>Управление порогами (Т4), сроками SLA (Т6), маршрутизацией и LLM без правки кода</h3>
+            <div class="subtext">Сохранение доступно роли <b>Администратор</b>; новые параметры применяются мгновенно без перезапуска сервиса</div>
+          </div>
+        </div>
+        <div class="grid">
+          <div>
+            <h4>Двухпороговая схема уверенности (Т4)</h4>
+            <div class="grid" style="gap:10px;">
+              <div>
+                <label class="lbl">Обычные — нижний порог</label>
+                <input id="thDefLow" type="number" step="0.05" min="0.1" max="0.95" />
+              </div>
+              <div>
+                <label class="lbl">Обычные — верхний порог (авто)</label>
+                <input id="thDefHigh" type="number" step="0.05" min="0.1" max="1.0" />
+              </div>
+              <div>
+                <label class="lbl">Жалобы — нижний порог</label>
+                <input id="thCmpLow" type="number" step="0.05" min="0.1" max="0.95" />
+              </div>
+              <div>
+                <label class="lbl">Жалобы — верхний порог (строже)</label>
+                <input id="thCmpHigh" type="number" step="0.05" min="0.1" max="1.0" />
+              </div>
+            </div>
+
+            <h4>Отключаемый модуль локальной LLM (резервный уровень 1)</h4>
+            <label class="chk"><input type="checkbox" id="llmEnabled" /> Включить локальную модель Ollama (при снятии — откат на классификатор + шаблоны)</label>
+            <label class="lbl">Локальная модель Ollama</label>
+            <input id="llmModel" style="max-width:260px;" />
+          </div>
+
+          <div>
+            <h4>Нормативы SLA по приоритетам (часов)</h4>
+            <div class="grid5">
+              <div><label class="lbl">P1</label><input id="slaP1" type="number" min="1" /></div>
+              <div><label class="lbl">P2</label><input id="slaP2" type="number" min="1" /></div>
+              <div><label class="lbl">P3</label><input id="slaP3" type="number" min="1" /></div>
+              <div><label class="lbl">P4</label><input id="slaP4" type="number" min="1" /></div>
+              <div><label class="lbl">P5</label><input id="slaP5" type="number" min="1" /></div>
+            </div>
+            <h4>Профильные группы маршрутизации</h4>
+            <div id="routingFields"></div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;display:flex;align-items:center;gap:14px;">
+          <button style="width:auto;padding:10px 24px;" onclick="saveRules()">Сохранить правила в БД</button>
+          <span id="rulesMsg" style="font-size:13px;font-weight:600;"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Метрики локальной LLM и учёт расхода токенов</h3>
+          <button class="ghost" onclick="loadLlmMetrics()">Обновить замеры</button>
+        </div>
+        <div class="kpi-grid" id="llmKpiCards" style="margin-bottom:14px;"></div>
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Обращение</th>
+              <th>Модель</th>
+              <th>Статус шлюза</th>
+              <th>Входные ток.</th>
+              <th>Выходные ток.</th>
+              <th>Всего токенов</th>
+              <th>Время ответа</th>
+            </tr>
+          </thead>
+          <tbody id="llmTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
 
   <!-- МОДАЛЬНОЕ ОКНО: ОПЕРАТОР (Т4) -->
   <div id="opModal" class="modal-bg">
     <div class="modal">
-      <h3>Проверка оператором КЦ (Т4)</h3>
-      <p style="font-size:13px;color:#4b5563;">Требуется роль <b>operator</b> или <b>admin</b>. После подтверждения обращение пойдёт сразу на назначение без повторного вызова ML.</p>
+      <h3>Проверка обращения оператором КЦ (Т4)</h3>
+      <p class="subtext" style="margin-top:0;">Требуется роль <b>Оператор</b> или <b>Администратор</b>. После подтверждения обращение направляется на назначение без повторного вызова ML.</p>
       <input type="hidden" id="opReqId" />
-      <label class="lbl">Выберите вид обращения</label>
+      <label class="lbl">Вид обращения</label>
       <select id="opCatSelect"></select>
       <label class="lbl">Комментарий оператора</label>
-      <input id="opComment" placeholder="Например: уточнил категорию вручную" />
-      <div class="grid">
+      <input id="opComment" placeholder="Например: категория подтверждена оператором КЦ" />
+      <div class="grid" style="margin-top:8px;">
         <button class="okbtn" onclick="submitOpConfirm()">Подтвердить и назначить</button>
-        <button class="sec" style="width:100%;" onclick="closeModals()">Отмена</button>
+        <button class="ghost" style="width:100%;" onclick="closeModals()">Отмена</button>
       </div>
     </div>
   </div>
@@ -224,18 +598,18 @@
   <!-- МОДАЛЬНОЕ ОКНО: ВОЗВРАТ СПЕЦИАЛИСТОМ (Т5) -->
   <div id="retModal" class="modal-bg">
     <div class="modal">
-      <h3>Возврат обращения специалистом (Т5)</h3>
-      <p style="font-size:13px;color:#4b5563;">Требуется роль <b>specialist</b> или <b>admin</b>. Сквозной SLA-таймер при возврате не сбрасывается.</p>
+      <h3>Структурированный возврат специалистом (Т5)</h3>
+      <p class="subtext" style="margin-top:0;">Требуется роль <b>Специалист</b> или <b>Администратор</b>. Сквозной таймер SLA при возврате не сбрасывается.</p>
       <input type="hidden" id="retReqId" />
-      <label class="lbl">Причина возврата (обязательно)</label>
+      <label class="lbl">Причина возврата (обязательно из справочника)</label>
       <select id="retReasonSelect"></select>
-      <label class="lbl">Корректная категория (для переназначения и обучения Т5)</label>
+      <label class="lbl">Корректная категория (для переназначения и дообучения Т5)</label>
       <select id="retCatSelect"></select>
-      <label class="lbl">Комментарий / текст уточнения</label>
-      <input id="retComment" placeholder="Пояснение специалиста" />
-      <div class="grid">
+      <label class="lbl">Комментарий / пояснение специалиста</label>
+      <input id="retComment" placeholder="Уточнение причины возврата" />
+      <div class="grid" style="margin-top:8px;">
         <button class="danger" onclick="submitReturn()">Выполнить возврат</button>
-        <button class="sec" style="width:100%;" onclick="closeModals()">Отмена</button>
+        <button class="ghost" style="width:100%;" onclick="closeModals()">Отмена</button>
       </div>
     </div>
   </div>
@@ -243,6 +617,77 @@
   <script>
     let META = { categories: {}, return_reasons: {} };
     let JWT_TOKEN = localStorage.getItem("rf_token") || "";
+
+    const CHANNEL_RU = {
+      web: "Веб-форма",
+      email: "Эл. почта",
+      telegram: "Мессенджер",
+      mobile_app: "Мобильное прил."
+    };
+    const ROUTE_RU = {
+      auto: "Автомаршрутизация",
+      operator_suggest: "Оператору (с подсказкой)",
+      operator_manual: "Оператору (вручную)",
+      manual_operator: "Подтверждено оператором",
+      fallback_rules: "Резерв: правила",
+      fallback_operator: "Резерв: очередь оператора"
+    };
+    const SLA_RU = {
+      ok: "В срок",
+      warning: "Риск просрочки",
+      breached: "Просрочено"
+    };
+    const LLM_RU = {
+      ok: "LLM активна",
+      disabled: "Резерв: шаблоны",
+      timeout: "Таймаут → шаблоны",
+      error: "Сбой → шаблоны",
+      blocked_injection: "Блок инъекции ИБ"
+    };
+    const SOURCE_RU = {
+      operator_override: "Разметка оператора (Т4)",
+      specialist_return: "Возврат специалиста (Т5)"
+    };
+    const ACTION_RU = {
+      registered_and_masked: "Регистрация и маскирование ПД",
+      classified: "Классификация ML (Т4)",
+      fallback_classified: "Резервная классификация (Ур. 2)",
+      llm_enriched: "Обогащение локальной LLM",
+      llm_injection_blocked: "Блокировка prompt injection (ИБ)",
+      llm_fallback_to_templates: "Резервный откат на шаблоны (Ур. 1)",
+      clarification_requested: "Запрос уточнения клиента (Т3)",
+      clarification_accepted_and_assigned: "Уточнение принято → назначение",
+      clarification_still_incomplete: "Повторный запрос сведений (Т3)",
+      auto_assigned: "Автоматическое назначение",
+      sent_to_operator: "Передача оператору КЦ (Т4)",
+      auto_confirmed: "Автоподтверждение клиенту (Т2)",
+      operator_confirmed: "Подтверждение оператором (Т4)",
+      specialist_returned: "Возврат специалистом (Т5)",
+      sla_warning: "Предупреждение о сроке SLA (Т6)",
+      sla_escalation: "Эскалация просрочки SLA (Т6)",
+      status_changed: "Изменение статуса ЖЦ"
+    };
+    const ACTOR_RU = {
+      "requestflow-core": "Ядро RequestFlow",
+      "requestflow-ml": "Классификатор ML",
+      "requestflow-llm": "Модуль Ollama (LLM)",
+      "requestflow-completeness": "Контроль полноты (Т3)",
+      "requestflow-router": "Маршрутизатор (Т4)",
+      "requestflow-security": "Защита ИБ",
+      "requestflow-fallback": "Резервный контур",
+      "requestflow-sla": "Планировщик SLA (Т6)"
+    };
+
+    function esc(v) {
+      return String(v ?? "").replace(/[&<>"']/g, s => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[s]));
+    }
+    function fmtTime(iso) {
+      if (!iso) return "—";
+      return String(iso).replace("T", " ").slice(0, 19);
+    }
+    function catRu(code) {
+      return META.categories[code] || code || "—";
+    }
 
     function authHeaders() {
       const h = { "Content-Type": "application/json" };
@@ -260,14 +705,14 @@
       if (!res.ok) return alert(data.detail);
       JWT_TOKEN = data.access_token;
       localStorage.setItem("rf_token", JWT_TOKEN);
-      document.getElementById("authBadge").textContent = `${data.full_name} [${data.role}]`;
+      document.getElementById("authBadge").textContent = `${data.full_name} (${data.role})`;
       document.getElementById("authBadge").className = "badge ok";
     }
 
     function logout() {
       JWT_TOKEN = "";
       localStorage.removeItem("rf_token");
-      document.getElementById("authBadge").textContent = "Не авторизован (гость / клиент)";
+      document.getElementById("authBadge").textContent = "Не авторизован (клиент / просмотр)";
       document.getElementById("authBadge").className = "badge warning";
     }
 
@@ -276,7 +721,7 @@
       const res = await fetch("/api/auth/me", { headers: authHeaders() });
       if (res.ok) {
         const u = await res.json();
-        document.getElementById("authBadge").textContent = `${u.full_name} [${u.role}]`;
+        document.getElementById("authBadge").textContent = `${u.full_name} (${u.role})`;
         document.getElementById("authBadge").className = "badge ok";
       } else {
         logout();
@@ -297,20 +742,27 @@
       document.getElementById("retModal").classList.remove("open");
     }
 
+    function toggleRawJson() {
+      const el = document.getElementById("logContent");
+      el.style.display = el.style.display === "none" ? "block" : "none";
+    }
+
     async function loadMeta() {
       const res = await fetch("/api/admin/meta");
       META = await res.json();
       const m = META.model_metrics || {};
+      const acc = m.accuracy != null ? (m.accuracy * 100).toFixed(1) + "%" : "—";
+      const f1 = m.f1_macro != null ? m.f1_macro.toFixed(4) : "—";
       document.getElementById("modelBadge").textContent =
-        `Модель: ${META.model_version} | Acc: ${m.accuracy ?? '—'} | F1: ${m.f1_macro ?? '—'}`;
+        `Модель: ${META.model_version} • Точность: ${acc} • F1: ${f1}`;
 
       const catOpts = Object.entries(META.categories)
-        .map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+        .map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
       document.getElementById("opCatSelect").innerHTML = catOpts;
       document.getElementById("retCatSelect").innerHTML = catOpts;
 
       document.getElementById("retReasonSelect").innerHTML = Object.entries(META.return_reasons)
-        .map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+        .map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
     }
 
     document.getElementById("reqForm").addEventListener("submit", async (e) => {
@@ -324,51 +776,102 @@
         body: JSON.stringify(body)
       });
       const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("confirmBox").innerHTML = `<div class="notice err">${esc(data.detail || "Ошибка регистрации")}</div>`;
+        return;
+      }
       let extra = data.possible_duplicates?.length
-        ? `<p style="color:#5b21b6"><b>Возможные дубли (без автосклейки):</b> ${data.possible_duplicates.map(d => d.public_number + ' (' + d.similarity + ')').join(', ')}</p>` : "";
-      document.getElementById("confirmBox").innerHTML = `<p><b>Автоподтверждение (Т2):</b> ${data.confirmation_message}</p>${extra}`;
+        ? `<div style="margin-top:6px;color:#5b21b6;"><b>Возможные дубли (без автосклейки):</b> ${data.possible_duplicates.map(d => `${esc(d.public_number)} (сходство ${Math.round(d.similarity * 100)}%)`).join(", ")}</div>` : "";
+      document.getElementById("confirmBox").innerHTML =
+        `<div class="notice"><b>Автоподтверждение (Т2):</b> ${esc(data.confirmation_message)}${extra}</div>`;
       e.target.reset();
-      loadRequests();
+      loadAll();
     });
 
     async function checkStatus() {
       const num = document.getElementById("statusNum").value;
+      if (!num.trim()) return;
       const res = await fetch(`/api/requests/${encodeURIComponent(num)}/status`);
       const data = await res.json();
       document.getElementById("statusBox").innerHTML = res.ok
-        ? `<p>${data.auto_reply}</p>` : `<p style="color:#991b1b">${data.detail}</p>`;
+        ? `<div class="notice">${esc(data.auto_reply)}</div>`
+        : `<div class="notice err">${esc(data.detail)}</div>`;
     }
 
     async function loadRequests() {
-      const res = await fetch("/api/requests");
-      const items = await res.json();
+      const [reqRes, corrRes, llmRes] = await Promise.all([
+        fetch("/api/requests"),
+        fetch("/api/admin/corrections"),
+        fetch("/api/admin/llm-metrics")
+      ]);
+      const items = await reqRes.json();
+      const corrs = await corrRes.json();
+      const llm = await llmRes.json();
+
+      // Обновляем KPI-карточки
+      const total = items.length;
+      const autoCnt = items.filter(r => r.route_mode === "auto").length;
+      const breachedCnt = items.filter(r => r.sla_status === "breached").length;
+      const okSlaCnt = total - breachedCnt;
+      const totalReassign = items.reduce((acc, r) => acc + (r.reassign_count || 0), 0);
+
+      document.getElementById("kpiTotal").textContent = total;
+      document.getElementById("kpiSlaSub").textContent = `В срок: ${okSlaCnt} • Просрочено: ${breachedCnt}`;
+      document.getElementById("kpiAutoShare").textContent = total ? `${Math.round(autoCnt / total * 100)} %` : "0 %";
+      document.getElementById("kpiAutoSub").textContent = `Автоматически: ${autoCnt} • Прочие ветки: ${total - autoCnt}`;
+      document.getElementById("kpiCorrCount").textContent = corrs.length;
+      document.getElementById("kpiRetSub").textContent = `Возвратов специалистами: ${totalReassign}`;
+      document.getElementById("kpiTokens").textContent = llm.summary.ok_calls ? `${llm.summary.avg_total_tokens}` : "—";
+      document.getElementById("kpiLlmSub").textContent = llm.summary.ok_calls
+        ? `Ср. время: ${(llm.summary.avg_duration_ms / 1000).toFixed(1)} с • Блок ИБ: ${llm.summary.blocked_injections}`
+        : "Вызовов локальной LLM пока нет";
+
       document.getElementById("reqTable").innerHTML = items.map(r => {
         const dups = r.possible_duplicates.length
-          ? `<div class="badge dup">Дубль? ${r.possible_duplicates.map(d => d.public_number).join(', ')}</div>` : "";
+          ? `<div><span class="badge dup">Дубль? ${r.possible_duplicates.map(d => esc(d.public_number)).join(", ")}</span></div>` : "";
         const clar = r.clarification_question
-          ? `<div style="font-size:11px;color:#b45309;margin-top:4px;">Уточнение: ${r.clarification_question}</div>` : "";
-        const reass = r.reassign_count > 0 ? `<div class="badge warning">Возвратов: ${r.reassign_count}</div>` : "";
+          ? `<div class="clar-box"><b>Запрос Т3:</b> ${esc(r.clarification_question)}</div>` : "";
+        const reass = r.reassign_count > 0 ? `<span class="badge warning">Возвратов: ${r.reassign_count}</span>` : "";
+        const llmCls = r.llm_status === "ok" ? "ok" : r.llm_status === "blocked_injection" ? "breached" : "warning";
         const llmBadge = r.llm_status
-          ? `<span class="badge ${r.llm_status === 'ok' ? 'ok' : r.llm_status === 'blocked_injection' ? 'breached' : 'warning'}">LLM: ${r.llm_status}</span>` : "";
+          ? `<span class="badge ${llmCls}">${esc(LLM_RU[r.llm_status] || r.llm_status)}</span>` : "";
+        const confTxt = r.confidence != null ? `Уверенность: ${(r.confidence * 100).toFixed(1)} %` : "Без ML";
+        const routeTxt = ROUTE_RU[r.route_mode] || r.route_mode;
+        const chTxt = CHANNEL_RU[r.channel] || r.channel;
+        const prioCls = (r.priority_code === "P1" || r.priority_code === "P2") ? "breached" : "blue";
 
         let btns = "";
         if (r.status === "waiting_clarification")
-          btns += `<button class="sec warn" onclick="clarify(${r.id})">Ответить (клиент)</button>`;
+          btns += `<button class="sec warn" onclick="clarify(${r.id})">Дослать уточнение</button>`;
         if (r.status === "operator_review")
-          btns += `<button class="sec okbtn" onclick="openOpModal(${r.id}, '${r.ml_suggested_category || 'question'}')">Проверить (оператор)</button>`;
+          btns += `<button class="sec okbtn" onclick="openOpModal(${r.id}, '${r.ml_suggested_category || "question"}')">Проверить (Т4)</button>`;
         if (r.status === "assigned" || r.status === "in_progress")
-          btns += `<button class="sec danger" onclick="openRetModal(${r.id}, '${r.category || 'question'}')">Возврат (Т5)</button>`;
+          btns += `<button class="sec danger" onclick="openRetModal(${r.id}, '${r.category || "question"}')">Возврат (Т5)</button>`;
 
         return `
           <tr>
-            <td><b>${r.public_number}</b><br><span class="badge">${r.priority_code}</span>${dups}${reass}</td>
-            <td><b>${r.subject}</b><br><small>${r.client_name}</small>${clar}</td>
-            <td>${r.category_label}<br><small>conf: ${r.confidence ?? '—'} | ${r.route_mode}</small><br>${llmBadge}</td>
-            <td>${r.status_label}<br><small>${r.assignee_group || '—'}</small></td>
-            <td><span class="badge ${r.sla_status}">${r.sla_status}</span></td>
-            <td>${btns}<button class="sec" onclick="showLog(${r.id}, '${r.public_number}')">Журнал Т8</button></td>
+            <td>
+              <b>${esc(r.public_number)}</b><br>
+              <span class="badge ${prioCls}">${esc(r.priority_code)}</span>${reass}${dups}
+            </td>
+            <td>
+              <b>${esc(r.subject)}</b><br>
+              <span class="subtext">${esc(r.client_name)} • ${esc(chTxt)}</span>
+              ${clar}
+            </td>
+            <td>
+              <b>${esc(r.category_label)}</b><br>
+              <span class="subtext">${confTxt} • ${esc(routeTxt)}</span><br>
+              ${llmBadge}
+            </td>
+            <td>
+              <b>${esc(r.status_label)}</b><br>
+              <span class="subtext">${esc(r.assignee_group || "—")}</span>
+            </td>
+            <td><span class="badge ${r.sla_status}">${esc(SLA_RU[r.sla_status] || r.sla_status)}</span></td>
+            <td>${btns}<button class="ghost" onclick="showLog(${r.id}, '${esc(r.public_number)}')">Журнал Т8</button></td>
           </tr>`;
-      }).join("");
+      }).join("") || "<tr><td colspan='6' class='subtext'>Обращений пока нет — создайте первое обращение в форме выше.</td></tr>";
     }
 
     function openOpModal(id, suggested) {
@@ -390,7 +893,7 @@
       });
       if (!res.ok) alert((await res.json()).detail);
       closeModals();
-      loadRequests();
+      loadAll();
     }
 
     function openRetModal(id, currentCat) {
@@ -413,11 +916,11 @@
       });
       if (!res.ok) alert((await res.json()).detail);
       closeModals();
-      loadRequests();
+      loadAll();
     }
 
     async function clarify(id) {
-      const extra = prompt("Введите ответ клиента на уточнение (например: договор ДГ-2026-104, вчера):");
+      const extra = prompt("Введите ответ клиента на уточнение (например: договор ДГ-2026-104, дата 28.11.2026):");
       if (!extra) return;
       const res = await fetch(`/api/requests/${id}/clarify`, {
         method: "POST",
@@ -425,14 +928,58 @@
         body: JSON.stringify({ extra_text: extra })
       });
       if (!res.ok) alert((await res.json()).detail);
-      loadRequests();
+      loadAll();
+    }
+
+    function formatDecisionDetails(d) {
+      const det = d.details || {};
+      const parts = [];
+      if (det.priority) parts.push(`Приоритет: ${det.priority} (SLA ${det.sla_hours_applied ?? "—"} ч)`);
+      if (det.pii_masked_counts && Object.keys(det.pii_masked_counts).length) {
+        const piiStr = Object.entries(det.pii_masked_counts).map(([k, v]) => `${k}: ${v}`).join(", ");
+        parts.push(`Скрыты ПД: ${piiStr}`);
+      }
+      if (det.predicted_category) parts.push(`Категория: ${catRu(det.predicted_category)}`);
+      if (det.top_features?.length) parts.push(`Признаки: ${det.top_features.join(", ")}`);
+      if (det.assignee_group) parts.push(`Группа: ${det.assignee_group}`);
+      if (det.reason_label) parts.push(`Причина: ${det.reason_label}`);
+      if (det.new_category && det.old_category) parts.push(`${catRu(det.old_category)} → ${catRu(det.new_category)}`);
+      if (det.total_tokens) parts.push(`Токены: ${det.prompt_tokens} вх. + ${det.completion_tokens} вых. = ${det.total_tokens} (${det.duration_ms} мс)`);
+      if (det.question) parts.push(`Вопрос: «${det.question}»`);
+      if (det.detail) parts.push(det.detail);
+      if (det.sla_reset === false) parts.push("Сквозной SLA не сброшен");
+      if (det.reclassified_by_ml === false) parts.push("Без повторного вызова ML");
+      if (det.saved_to_training_pool === true) parts.push("Добавлено в выборку Т5");
+      if (det.comment) parts.push(`Комментарий: ${det.comment}`);
+      return parts.map(p => `<span class="log-kv">${esc(p)}</span>`).join("") || `<span class="subtext">${esc(d.basis)}</span>`;
     }
 
     async function showLog(id, num) {
       const res = await fetch(`/api/requests/${id}/decisions`);
+      const logs = await res.json();
       document.getElementById("logCard").style.display = "block";
       document.getElementById("logTitle").textContent = num;
-      document.getElementById("logContent").textContent = JSON.stringify(await res.json(), null, 2);
+      document.getElementById("logContent").textContent = JSON.stringify(logs, null, 2);
+
+      document.getElementById("logTableBody").innerHTML = logs.map(d => {
+        const isHuman = d.actor_type === "human";
+        const actorBadge = isHuman
+          ? `<span class="badge ok">Сотрудник: ${esc(d.actor_id)}</span>`
+          : `<span class="badge blue">${esc(ACTOR_RU[d.actor_id] || d.actor_id)}</span>`;
+        const confCell = d.confidence != null ? `<b>${(d.confidence * 100).toFixed(1)} %</b>` : "—";
+        return `
+          <tr>
+            <td class="subtext">${esc(fmtTime(d.created_at))}</td>
+            <td><b>${esc(ACTION_RU[d.action] || d.action)}</b></td>
+            <td>${actorBadge}</td>
+            <td>
+              <div class="subtext">Основание: <code>${esc(d.basis)}</code></div>
+              <div class="log-meta">${formatDecisionDetails(d)}</div>
+            </td>
+            <td>${confCell}</td>
+          </tr>`;
+      }).join("");
+      document.getElementById("logCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
     async function loadLearning() {
@@ -442,20 +989,26 @@
       ]);
       const corrs = await corrRes.json();
       const runs = await runsRes.json();
+
       document.getElementById("corrTable").innerHTML = corrs.map(c => `
         <tr>
-          <td>${c.id}</td><td>${c.source}</td><td>${c.actor_id}</td>
-          <td>${c.reason_label}</td><td>${c.old_category || '—'} → <b>${c.correct_category}</b></td><td>${c.subject}</td>
-        </tr>`).join("") || "<tr><td colspan='6'>Пока нет проверенных исправлений</td></tr>";
+          <td>${c.id}</td>
+          <td><span class="badge blue">${esc(SOURCE_RU[c.source] || c.source)}</span></td>
+          <td><b>${esc(c.actor_id)}</b></td>
+          <td>${esc(c.reason_label)}</td>
+          <td>${esc(catRu(c.old_category))} → <b>${esc(catRu(c.correct_category))}</b></td>
+          <td>${esc(c.subject)}</td>
+        </tr>`).join("") || "<tr><td colspan='6' class='subtext'>Проверенных исправлений пока нет.</td></tr>";
 
       document.getElementById("runsTable").innerHTML = runs.map(r => `
         <tr>
-          <td><b>${r.version}</b></td><td>${r.base_samples} + ${r.correction_samples}</td>
-          <td>${r.accuracy_before} → <b>${r.accuracy_after}</b></td>
+          <td><b>${esc(r.version)}</b></td>
+          <td>${r.base_samples} базовых + <b>${r.correction_samples}</b> испр.</td>
+          <td>${(r.accuracy_before * 100).toFixed(1)} % → <b>${(r.accuracy_after * 100).toFixed(1)} %</b></td>
           <td>${r.f1_before} → <b>${r.f1_after}</b></td>
-          <td><span class="badge ${r.accepted ? 'ok' : 'breached'}">${r.accepted ? 'Принята' : 'Откат'}</span></td>
-          <td>${r.note}</td>
-        </tr>`).join("") || "<tr><td colspan='6'>Дообучение ещё не запускалось</td></tr>";
+          <td><span class="badge ${r.accepted ? "ok" : "breached"}">${r.accepted ? "Версия принята" : "Автооткат"}</span></td>
+          <td class="subtext">${esc(r.note)}</td>
+        </tr>`).join("") || "<tr><td colspan='6' class='subtext'>Дообучение классификатора ещё не запускалось.</td></tr>";
     }
 
     async function triggerRetrain() {
@@ -465,13 +1018,14 @@
       });
       const data = await res.json();
       if (!res.ok) {
-        document.getElementById("retrainResult").innerHTML = `<span style="color:#991b1b">${data.detail}</span>`;
+        document.getElementById("retrainResult").innerHTML = `<div class="notice err">${esc(data.detail)}</div>`;
         return;
       }
       document.getElementById("retrainResult").innerHTML =
-        `<div class="badge ${data.accepted ? 'ok' : 'breached'}">${data.note}</div>
-         <p style="font-size:13px;">Accuracy: ${data.accuracy_before} → <b>${data.accuracy_after}</b> |
-         F1-macro: ${data.f1_before} → <b>${data.f1_after}</b> (исправлений: ${data.correction_samples})</p>`;
+        `<div class="notice ${data.accepted ? "" : "err"}">
+          <b>${esc(data.note)}</b> — точность: ${(data.accuracy_before * 100).toFixed(1)} % → <b>${(data.accuracy_after * 100).toFixed(1)} %</b>,
+          F1-macro: ${data.f1_before} → <b>${data.f1_after}</b> (использовано исправлений: ${data.correction_samples}).
+        </div>`;
       loadMeta();
       loadLearning();
     }
@@ -484,8 +1038,8 @@
       document.getElementById("thCmpHigh").value = rules.thresholds.complaint.high;
       ["P1","P2","P3","P4","P5"].forEach(p => document.getElementById("sla" + p).value = rules.sla_hours[p]);
       document.getElementById("routingFields").innerHTML = Object.entries(rules.routing).map(([k, v]) => `
-        <label class="lbl">${META.categories[k] || k}</label>
-        <input data-route="${k}" value="${v}" />`).join("");
+        <label class="lbl">${esc(META.categories[k] || k)}</label>
+        <input data-route="${k}" value="${esc(v)}" />`).join("");
       document.getElementById("llmEnabled").checked = rules.llm ? rules.llm.enabled : true;
       document.getElementById("llmModel").value = rules.llm ? rules.llm.model : "qwen2.5:3b";
       loadLlmMetrics();
@@ -494,17 +1048,26 @@
     async function loadLlmMetrics() {
       const data = await (await fetch("/api/admin/llm-metrics")).json();
       const s = data.summary;
-      document.getElementById("llmSummary").innerHTML =
-        `Всего вызовов: <b>${s.total_calls}</b> | Успешно (LLM): <b>${s.ok_calls}</b> | ` +
-        `Резерв (шаблоны): <b>${s.fallback_calls}</b> | Блок инъекций: <b>${s.blocked_injections}</b> | ` +
-        `Средний расход: <b>${s.avg_prompt_tokens} вх. + ${s.avg_completion_tokens} вых. = ${s.avg_total_tokens} токенов</b> | ` +
-        `Среднее время: <b>${s.avg_duration_ms} мс</b>`;
-      document.getElementById("llmTable").innerHTML = data.recent.map(m => `
-        <tr>
-          <td>${m.id}</td><td>#${m.request_id}</td><td>${m.model}</td>
-          <td><span class="badge ${m.status === 'ok' ? 'ok' : m.status === 'blocked_injection' ? 'breached' : 'warning'}">${m.status}</span></td>
-          <td>${m.prompt_tokens}</td><td>${m.completion_tokens}</td><td><b>${m.total_tokens}</b></td><td>${m.duration_ms}</td>
-        </tr>`).join("") || "<tr><td colspan='8'>Вызовов LLM пока не было</td></tr>";
+      document.getElementById("llmKpiCards").innerHTML = `
+        <div class="kpi-card"><div class="kpi-label">Всего вызовов шлюза</div><div class="kpi-val">${s.total_calls}</div><div class="kpi-sub">Успешно через LLM: ${s.ok_calls}</div></div>
+        <div class="kpi-card amber"><div class="kpi-label">Резерв и защита ИБ</div><div class="kpi-val">${s.fallback_calls} / ${s.blocked_injections}</div><div class="kpi-sub">Откат на шаблоны / блок инъекций</div></div>
+        <div class="kpi-card violet"><div class="kpi-label">Средний расход токенов</div><div class="kpi-val">${s.avg_total_tokens}</div><div class="kpi-sub">${s.avg_prompt_tokens} вх. + ${s.avg_completion_tokens} вых.</div></div>
+        <div class="kpi-card green"><div class="kpi-label">Среднее время ответа</div><div class="kpi-val">${(s.avg_duration_ms / 1000).toFixed(2)} с</div><div class="kpi-sub">${s.avg_duration_ms} мс (локально на CPU)</div></div>
+      `;
+      document.getElementById("llmTable").innerHTML = data.recent.map(m => {
+        const cls = m.status === "ok" ? "ok" : m.status === "blocked_injection" ? "breached" : "warning";
+        return `
+          <tr>
+            <td>${m.id}</td>
+            <td><b>#${m.request_id}</b></td>
+            <td><code>${esc(m.model)}</code></td>
+            <td><span class="badge ${cls}">${esc(LLM_RU[m.status] || m.status)}</span></td>
+            <td>${m.prompt_tokens}</td>
+            <td>${m.completion_tokens}</td>
+            <td><b>${m.total_tokens}</b></td>
+            <td>${m.duration_ms} мс</td>
+          </tr>`;
+      }).join("") || "<tr><td colspan='8' class='subtext'>Вызовов локальной LLM пока не было.</td></tr>";
     }
 
     async function saveRules() {
@@ -540,10 +1103,14 @@
         body: JSON.stringify(body)
       });
       const data = await res.json();
-      document.getElementById("rulesMsg").textContent = res.ok
-        ? `Сохранено (${data.updated_by}) и сразу применяется!`
-        : data.detail;
-      document.getElementById("rulesMsg").style.color = res.ok ? "#166534" : "#991b1b";
+      const msg = document.getElementById("rulesMsg");
+      msg.textContent = res.ok ? `Сохранено (${data.updated_by}) — новые правила уже действуют.` : data.detail;
+      msg.style.color = res.ok ? "#166534" : "#991b1b";
+    }
+
+    function loadAll() {
+      loadMeta();
+      loadRequests();
     }
 
     restoreAuth();
