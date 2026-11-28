@@ -1,0 +1,111 @@
+{
+  "scenarios_passed": "9/9",
+  "scenarios": [
+    {
+      "code": "С1",
+      "name": "Полное типовое обращение (автомаршрутизация + LLM)",
+      "requirements": "Т1, Т2, Т4, Т8",
+      "status": "PASS",
+      "details": "RF-2026-0010 -> tech_issue (conf=0.9738), статус=assigned, группа=«Техническая поддержка (ИТ)», 14797 мс"
+    },
+    {
+      "code": "С2",
+      "name": "Неполное обращение, уточнение клиента без сброса SLA и автоответ о статусе",
+      "requirements": "Т1, Т3, Т6, Т7",
+      "status": "PASS",
+      "details": "RF-2026-0011: уточнение запрошено -> дослано -> assigned; SLA неизменен=True; Т7 ок=True"
+    },
+    {
+      "code": "С3",
+      "name": "Жалоба юрлица (порог 0.85), маскирование ПД, RBAC и подтверждение оператором",
+      "requirements": "Т4, Защищённость",
+      "status": "PASS",
+      "details": "RF-2026-0012 (P2, conf=0.7848): ПД={'phone': 1, 'contract': 1, 'fio': 1}, RBAC 401/403->200, без повторного ML=True"
+    },
+    {
+      "code": "С4",
+      "name": "Выявление возможного дубля без автоматического склеивания",
+      "requirements": "Т3",
+      "status": "PASS",
+      "details": "RF-2026-0013 создан отдельно, помечен возможный дубль: [{'public_number': 'RF-2026-0004', 'similarity': 1.0}, {'public_number': 'RF-2026-0001', 'similarity': 0.96}, {'public_number': 'RF-2026-0010', 'similarity': 0.96}]"
+    },
+    {
+      "code": "С5",
+      "name": "Возврат специалистом с причиной, RBAC и дообучение классификатора ДО -> ПОСЛЕ",
+      "requirements": "Т5, Защищённость",
+      "status": "PASS",
+      "details": "Возврат RF-2026-0014 (reassign=1), дообучение (5 испр.): Acc 0.925->0.9, F1 0.9241->0.9015 (accepted=False)"
+    },
+    {
+      "code": "С6",
+      "name": "Сквозной контроль SLA: предупреждение и эскалация по просрочке",
+      "requirements": "Т6, Т8",
+      "status": "PASS",
+      "details": "RF-2026-0015: финальный статус SLA=breached, события=['sla_warning', 'sla_escalation']"
+    },
+    {
+      "code": "С7",
+      "name": "Блокировка попытки prompt injection до вызова локальной LLM",
+      "requirements": "Защищённость, Т8",
+      "status": "PASS",
+      "details": "RF-2026-0016: инъекция перехвачена до LLM (0 токенов), запись в Т8=llm_injection_blocked"
+    },
+    {
+      "code": "С8",
+      "name": "Настройка правил без кода и двухуровневый резервный режим (LLM->шаблоны, ML->правила)",
+      "requirements": "Надёжность, Сопровождаемость",
+      "status": "PASS",
+      "details": "Уровень 1 (RF-2026-0017): откат на шаблоны за 310 мс; Уровень 2 (RF-2026-0018): fallback_rules"
+    },
+    {
+      "code": "С9",
+      "name": "Синхронизация с имитатором CRM (вебхуки) и неизменяемость журнала Т8",
+      "requirements": "Совместимость, Т8",
+      "status": "PASS",
+      "details": "CRM тикетов=9 (ok); Т8 append-only: UPDATE заблокирован=True, DELETE заблокирован=True"
+    }
+  ],
+  "classifier_eval_benchmark": {
+    "eval_samples": 40,
+    "model_version": "ml-v1",
+    "accuracy": 0.925,
+    "f1_macro": 0.9241,
+    "auto_count": 7,
+    "auto_share_pct": 17.5,
+    "auto_precision_pct": 100.0,
+    "operator_suggest_count": 19,
+    "operator_manual_count": 14,
+    "manual_total_pct": 82.5,
+    "avg_ml_ms": 7.5,
+    "threshold_sensitivity": [
+      {
+        "thresholds": "0.70 / 0.85 (жалобы)",
+        "auto_count": 7,
+        "auto_share_pct": 17.5,
+        "auto_precision_pct": 100.0
+      },
+      {
+        "thresholds": "0.55 / 0.75 (жалобы)",
+        "auto_count": 19,
+        "auto_share_pct": 47.5,
+        "auto_precision_pct": 100.0
+      },
+      {
+        "thresholds": "0.50 / 0.70 (жалобы)",
+        "auto_count": 23,
+        "auto_share_pct": 57.5,
+        "auto_precision_pct": 100.0
+      }
+    ]
+  },
+  "llm_token_summary": {
+    "total_calls": 15,
+    "ok_calls": 9,
+    "fallback_calls": 4,
+    "blocked_injections": 2,
+    "avg_prompt_tokens": 270.6,
+    "avg_completion_tokens": 75.9,
+    "avg_total_tokens": 346.4,
+    "avg_duration_ms": 8501.2
+  }
+}

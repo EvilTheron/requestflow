@@ -9,7 +9,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import train_test_split
-from sklearn.pipeline import Pipeline
+from sklearn.pipeline import FeatureUnion, Pipeline
 
 from app.core.pii_masker import mask_pii
 
@@ -29,7 +29,7 @@ DEFAULT_THRESHOLDS: dict[str, dict[str, float]] = {
 class ClassificationResult:
     category: str
     confidence: float
-    route_mode: str
+    route_mode: str            # auto | operator_suggest | operator_manual
     high_threshold: float
     low_threshold: float
     top_features: list[str]
@@ -44,10 +44,17 @@ class RequestClassifier:
         self.metrics: dict[str, float] = {}
 
     def _build_pipeline(self) -> Pipeline:
+        # Комбинация словесных и символьных n-грамм (устойчивость к падежам и опечаткам в русском языке)
+        features = FeatureUnion(
+            [
+                ("word", TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True, max_features=3500)),
+                ("char", TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True, max_features=6000)),
+            ]
+        )
         return Pipeline(
             [
-                ("tfidf", TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True, max_features=3500)),
-                ("clf", LogisticRegression(C=4.0, max_iter=1000, random_state=42)),
+                ("features", features),
+                ("clf", LogisticRegression(C=8.0, max_iter=1000, random_state=42)),
             ]
         )
 
@@ -168,11 +175,14 @@ class RequestClassifier:
     def load_or_train(self) -> None:
         if MODEL_PATH.exists():
             bundle = joblib.load(MODEL_PATH)
-            self.pipeline = bundle["pipeline"]
-            self.version = bundle["version"]
-            self.metrics = bundle.get("metrics", {})
-        else:
-            self.train(version="ml-v1")
+            pipe = bundle.get("pipeline")
+            # Если сохранена старая модель без FeatureUnion, переобучаем автоматически
+            if pipe is not None and "features" in pipe.named_steps:
+                self.pipeline = pipe
+                self.version = bundle["version"]
+                self.metrics = bundle.get("metrics", {})
+                return
+        self.train(version="ml-v1")
 
     def predict(
         self,
@@ -201,19 +211,33 @@ class RequestClassifier:
         else:
             route_mode = "operator_manual"
 
-        vectorizer: TfidfVectorizer = self.pipeline.named_steps["tfidf"]
+        features: FeatureUnion = self.pipeline.named_steps["features"]
         clf: LogisticRegression = self.pipeline.named_steps["clf"]
-        vec = vectorizer.transform([masked_text])
-        feature_names = vectorizer.get_feature_names_out()
+        vec = features.transform([masked_text])
+        feature_names = features.get_feature_names_out()
         coefs = clf.coef_[best_idx]
 
-        contributions = []
+        word_contribs: list[tuple[float, str]] = []
+        char_contribs: list[tuple[float, str]] = []
         for col_idx, val in zip(vec.indices, vec.data):
             score = float(val * coefs[col_idx])
-            if score > 0:
-                contributions.append((score, str(feature_names[col_idx])))
-        contributions.sort(reverse=True)
-        top_features = [word for _, word in contributions[:5]]
+            if score <= 0:
+                continue
+            fname = str(feature_names[col_idx])
+            if fname.startswith("word__"):
+                word_contribs.append((score, fname.removeprefix("word__")))
+            elif fname.startswith("char__"):
+                char_contribs.append((score, fname.removeprefix("char__").strip()))
+
+        word_contribs.sort(reverse=True)
+        char_contribs.sort(reverse=True)
+        top_features = [w for _, w in word_contribs[:5]]
+        if len(top_features) < 3:
+            for _, ch in char_contribs:
+                if ch and ch not in top_features:
+                    top_features.append(ch)
+                if len(top_features) >= 5:
+                    break
 
         return ClassificationResult(
             category=best_cat,
@@ -232,4 +256,4 @@ classifier = RequestClassifier()
 
 if __name__ == "__main__":
     info = classifier.train(version="ml-v1")
-    print("Честная оценка ml-v1 на независимой выборке eval_dataset.json:", info)
+    print("Честная оценка ml-v1 (word + char_wb) на независимой выборке eval_dataset.json:", info)
